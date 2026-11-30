@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Editor</title>
   <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" href="img/logo.png">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/wordcloud2.js/1.2.2/wordcloud2.min.js"></script>
+  <script>(function(){var s=localStorage.getItem("menti_dark");if(s==="1"||(s===null&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"})()</script>
 </head>
 <body>
   <div class="topbar">
@@ -20,10 +24,12 @@
     <aside class="slide-list" id="slideList"></aside>
 
     <main class="preview">
-      <div class="preview-slide">
-        <h2 id="pvQuestion">—</h2>
-        <div class="preview-body" id="pvBody">Agrega un slide para empezar</div>
+      <div class="preview-slide slide-grid" id="pvSlide">
+        <div class="q-media" id="pvMedia" hidden></div>
+        <h2 class="s-question" id="pvQuestion">—</h2>
+        <div class="preview-body" id="pvBody"></div>
       </div>
+      <span class="preview-hint" id="pvHint">Vista previa con datos de ejemplo</span>
     </main>
 
     <aside class="config-panel" id="configPanel"></aside>

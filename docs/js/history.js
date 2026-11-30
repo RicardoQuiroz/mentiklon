@@ -2,6 +2,21 @@
 import { TYPES } from './types.js';
 import { aggregate } from './aggregate.js';
 import { getPresentation, listSessions, getAllSessionData, esc, qs, PALETTE } from './supa.js';
+import { requireOwner, signOut } from './auth.js';
+import { initChrome } from './ui.js';
+import { mediaHTML } from './media.js';
+
+initChrome({ onSignOut: signOut });
+await requireOwner();
+
+// Colores de los gráficos según modo claro/oscuro
+function chartColors() {
+  const cs = getComputedStyle(document.documentElement);
+  Chart.defaults.color = cs.getPropertyValue('--muted').trim();
+  Chart.defaults.borderColor = cs.getPropertyValue('--border').trim();
+}
+let lastSession = null;
+window.addEventListener('themechange', () => { if (lastSession) showResults(lastSession); });
 
 const presId = qs('id');
 const $ = (id) => document.getElementById(id);
@@ -35,6 +50,8 @@ async function load() {
 }
 
 async function showResults(sessionId) {
+  lastSession = sessionId;
+  chartColors();
   const { session, slides, participants, responses } = await getAllSessionData(sessionId);
   const wrap = $('results');
   charts.forEach((c) => c.destroy());
@@ -53,6 +70,7 @@ async function showResults(sessionId) {
     block.className = 'result-block';
     block.innerHTML = `<h3>${idx + 1}. ${t.icon} ${esc(slide.config.question || t.label)}
       <span class="badge">${rs.length} respuestas</span></h3>
+      ${slide.config.media ? `<div class="q-media">${mediaHTML(slide.config.media, 'option')}</div>` : ''}
       <div class="rbody"></div>`;
     wrap.appendChild(block);
     renderStatic(block.querySelector('.rbody'), results);

@@ -1,32 +1,56 @@
-// Vista del presentador (versión Supabase): código + QR, navegación
-// y resultados en vivo vía Supabase Realtime.
+// Vista del presentador (versión Supabase): código + QR + enlace directo,
+// navegación y resultados en vivo vía Supabase Realtime.
 import { aggregate } from './aggregate.js';
 import {
   getSession, updateSession, getPresentation, getResponses, listParticipants,
-  watchSession, esc, qs, PALETTE,
+  watchSession, qs,
 } from './supa.js';
+import { requireOwner } from './auth.js';
+import { initDark } from './ui.js';
+import { applyTheme, renderSlide, themeOf } from './render.js';
+
+initDark();
+await requireOwner();
 
 const sessionId = qs('session');
 let session = null;
 let slides = [];
+let theme = null;
 let index = 0;
-let chart = null;
 let countdownInt = null;
 let refreshTimer = null;
 
 const $ = (id) => document.getElementById(id);
+const parts = { questionEl: $('question'), mediaEl: $('media'), bodyEl: $('body') };
+
+// URL de votación con el código incluido (se puede copiar y pegar)
+export const joinLink = (code) => new URL(`join.html?code=${code}`, location.href).href;
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2200);
+}
 
 // ── Carga y suscripción ────────────────────────────────────────────
 async function init() {
   session = await getSession(sessionId);
   const pres = await getPresentation(session.presentation_id);
   slides = pres.slides;
+  theme = applyTheme($('wrap'), themeOf(pres));
   index = session.current_slide;
+  document.title = `${pres.name} · en vivo`;
 
   $('code').textContent = session.code.replace(/(\d{3})(\d{3})/, '$1 $2');
   const joinUrl = new URL('join.html', location.href).href;
+  const direct = joinLink(session.code);
   $('joinUrl').textContent = joinUrl.replace(/^https?:\/\//, '');
-  new QRCode($('qrbox'), { text: `${joinUrl}?code=${session.code}`, width: 74, height: 74 });
+  new QRCode($('qrbox'), { text: direct, width: 74, height: 74 });
+  $('copyBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText(direct); toast('Enlace copiado: ' + direct); }
+    catch { prompt('Copia este enlace:', direct); }
+  };
 
   watchSession(sessionId, {
     onResponse: () => queueRefresh(),
@@ -37,12 +61,12 @@ async function init() {
   await showSlide();
 }
 
-// Agrupa ráfagas de votos en un solo refetch (máx. 2 por segundo)
+// Agrupa ráfagas de votos en un solo refetch
 function queueRefresh() {
   if (refreshTimer) return;
   refreshTimer = setTimeout(async () => {
     refreshTimer = null;
-    await renderResults();
+    await renderCurrent();
   }, 400);
 }
 
@@ -55,14 +79,16 @@ async function refreshCount() {
 $('prevBtn').onclick = () => go(index - 1);
 $('nextBtn').onclick = () => go(index + 1);
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'ArrowRight') go(index + 1);
-  if (e.key === 'ArrowLeft') go(index - 1);
+  if (e.target.closest('input, textarea')) return;
+  if (e.key === 'ArrowRight' || e.key === 'PageDown') go(index + 1);
+  if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(index - 1);
 });
 
 async function go(i) {
   if (i < 0 || i >= slides.length) return;
   index = i;
   stopCountdown();
+  document.onkeyup = null;
   await updateSession(sessionId, { current_slide: index, quiz_state: null });
   await showSlide();
 }
@@ -103,262 +129,19 @@ async function showSlide() {
   const s = slides[index];
   if (!s) return;
   $('slidePos').textContent = `${index + 1} / ${slides.length}`;
-  $('question').textContent = s.config.question || '';
   $('startBtn').hidden = !['quiz_select', 'quiz_type'].includes(s.type);
-  await renderResults();
+  await renderCurrent();
 }
 
-function destroyChart() { if (chart) { chart.destroy(); chart = null; } }
-function canvasIn(body) { body.innerHTML = '<canvas></canvas>'; return body.querySelector('canvas'); }
-
-async function renderResults() {
+async function renderCurrent() {
   const s = slides[index];
   if (!s) return;
   const [responses, participants] = await Promise.all([
     getResponses(sessionId, s.id),
     listParticipants(sessionId),
   ]);
-  const r = aggregate(s, responses, participants);
-
-  const body = $('body');
-  destroyChart();
-  if (!r || (r.total === 0 && s.type !== 'leaderboard')) {
-    body.innerHTML = '<p class="center-note">Esperando respuestas… 📲</p>';
-    return;
-  }
-
-  switch (r.kind) {
-    case 'choice': return renderChoice(body, r);
-    case 'wordcloud': return renderWordcloud(body, r);
-    case 'open': return renderOpen(body, r);
-    case 'scales': return renderScales(body, r);
-    case 'ranking': return renderRanking(body, r);
-    case 'qa': return renderQA(body, r);
-    case 'quiz_select': return renderQuizSelect(body, r);
-    case 'quiz_type': return renderQuizType(body, r);
-    case 'leaderboard': return renderLeaderboard(body, r);
-    case 'points100': return renderPoints100(body, r);
-    case 'grid2x2': return renderGrid(body, r);
-    case 'guess': return renderGuess(body, r);
-    case 'pin': return renderPin(body, r);
-    case 'form': return renderForm(body, r);
-    default: body.innerHTML = '<p class="center-note">Tipo no soportado</p>';
-  }
-}
-
-function renderChoice(body, r) {
-  const colors = r.options.map((_, i) => PALETTE[i % PALETTE.length]);
-  if (r.chart === 'dots') {
-    body.innerHTML = r.options.map((opt, i) => `
-      <div style="margin-bottom:14px">
-        <b>${esc(opt)}</b> · ${r.counts[i]}
-        <div>${'<span style="display:inline-block;width:14px;height:14px;border-radius:50%;margin:2px;background:' + colors[i] + '"></span>'.repeat(r.counts[i])}</div>
-      </div>`).join('');
-    return;
-  }
-  const canvas = canvasIn(body);
-  const type = r.chart === 'bars' ? 'bar' : r.chart === 'donut' ? 'doughnut' : 'pie';
-  chart = new Chart(canvas, {
-    type,
-    data: { labels: r.options, datasets: [{ data: r.counts, backgroundColor: colors }] },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      animation: { duration: 350 },
-      plugins: { legend: { display: type !== 'bar' } },
-      scales: type === 'bar' ? { y: { beginAtZero: true, ticks: { precision: 0 } } } : {},
-    },
-  });
-}
-
-function renderWordcloud(body, r) {
-  body.innerHTML = '<canvas style="width:100%;height:100%"></canvas>';
-  const canvas = body.querySelector('canvas');
-  canvas.width = body.clientWidth || 800;
-  canvas.height = body.clientHeight || 400;
-  const max = r.words[0]?.[1] || 1;
-  WordCloud(canvas, {
-    list: r.words,
-    gridSize: 12,
-    weightFactor: (n) => 14 + (n / max) * 58,
-    color: () => PALETTE[Math.floor(Math.random() * PALETTE.length)],
-    backgroundColor: 'transparent',
-    rotateRatio: 0.2,
-  });
-}
-
-function renderOpen(body, r) {
-  const bubble = (e) => `<div class="bubble">${esc(e.text)}<span class="who">${esc(e.name)}</span></div>`;
-  if (r.layout === 'onebyone') {
-    let i = r.entries.length - 1;
-    const draw = () => {
-      body.innerHTML = `<div class="onebyone">${bubble(r.entries[i])}</div>
-        <p class="center-note">${i + 1} / ${r.entries.length} — usa ↑ ↓ para navegar</p>`;
-    };
-    document.onkeyup = (e) => {
-      if (e.key === 'ArrowUp') { i = Math.min(r.entries.length - 1, i + 1); draw(); }
-      if (e.key === 'ArrowDown') { i = Math.max(0, i - 1); draw(); }
-    };
-    draw();
-    return;
-  }
-  body.innerHTML = `<div class="${r.layout === 'grid' ? 'grid-flow' : 'bubbles'}">
-    ${r.entries.map(bubble).join('')}</div>`;
-}
-
-function renderScales(body, r) {
-  if (r.display === 'spider' && r.statements.length >= 3) {
-    const canvas = canvasIn(body);
-    chart = new Chart(canvas, {
-      type: 'radar',
-      data: {
-        labels: r.statements,
-        datasets: [{
-          label: 'Promedio', data: r.averages,
-          backgroundColor: 'rgba(25,108,255,.25)', borderColor: '#196cff',
-        }],
-      },
-      options: {
-        responsive: true, maintainAspectRatio: false,
-        scales: { r: { min: r.min, max: r.max } },
-      },
-    });
-    return;
-  }
-  body.innerHTML = r.statements.map((st, i) => {
-    const avg = r.averages[i];
-    const pct = avg === null ? 0 : ((avg - r.min) / (r.max - r.min)) * 100;
-    return `<div class="slider-row" style="max-width:640px">
-      <div class="lbl"><span>${esc(st)}</span><b>${avg ?? '—'}</b></div>
-      <div style="background:#eceef4;border-radius:8px;height:14px;position:relative">
-        <div style="position:absolute;left:0;top:0;height:100%;width:${pct}%;background:var(--brand);border-radius:8px;transition:width .3s"></div>
-      </div>
-      <div class="lbl" style="color:var(--muted)"><span>${r.min}</span><span>${r.max}</span></div>
-    </div>`;
-  }).join('');
-}
-
-function renderRanking(body, r) {
-  body.innerHTML = `<div class="rank-list">${r.ranked.map((it, i) => `
-    <div class="rank-item"><span class="pos">${i + 1}º</span>
-      <span>${esc(it.label)}</span>
-      <span style="margin-left:auto;color:var(--muted)">pos. media ${it.avg ?? '—'}</span>
-    </div>`).join('')}</div>`;
-}
-
-function renderQA(body, r) {
-  body.innerHTML = `<div class="qa-list">${r.questions.map((question) => `
-    <div class="qa-item"><span class="votes">▲ ${question.upvotes}</span>
-      <div>${esc(question.text)}<span class="who" style="display:block;font-size:11px;color:var(--muted)">${esc(question.name)}</span></div>
-    </div>`).join('') || '<p class="center-note">Aún no hay preguntas</p>'}</div>`;
-}
-
-function renderQuizSelect(body, r) {
-  const canvas = canvasIn(body);
-  chart = new Chart(canvas, {
-    type: 'bar',
-    data: {
-      labels: r.options.map((o, i) => (i === r.correct ? `✔ ${o}` : o)),
-      datasets: [{
-        data: r.counts,
-        backgroundColor: r.options.map((_, i) => (i === r.correct ? '#2e9e5b' : '#c6cbe0')),
-      }],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-    },
-  });
-}
-
-function renderQuizType(body, r) {
-  body.innerHTML = `
-    <p><span class="badge">${r.nCorrect} / ${r.total} correctas</span>
-      &nbsp; Respuestas aceptadas: ${r.accepted.map(esc).join(', ')}</p>
-    <div class="bubbles">${r.answers.map((a) => `
-      <div class="bubble" style="border:2px solid ${a.correct ? 'var(--ok)' : 'var(--accent)'}">
-        ${esc(a.text)}<span class="who">${esc(a.name)}</span></div>`).join('')}</div>`;
-}
-
-function renderLeaderboard(body, r) {
-  body.innerHTML = `<div class="board">${r.board.map((p) => `
-    <div class="row ${p.rank <= 3 ? 'top' + p.rank : ''}">
-      <b>${p.rank}º</b><span>${esc(p.name)}</span><span class="pts">${p.score}</span>
-    </div>`).join('') || '<p class="center-note">Sin puntuaciones todavía</p>'}</div>`;
-}
-
-function renderPoints100(body, r) {
-  const canvas = canvasIn(body);
-  chart = new Chart(canvas, {
-    type: 'bar',
-    data: {
-      labels: r.options,
-      datasets: [{ data: r.averages, backgroundColor: r.options.map((_, i) => PALETTE[i % PALETTE.length]) }],
-    },
-    options: {
-      indexAxis: 'y', responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false }, title: { display: true, text: 'Promedio de puntos asignados' } },
-      scales: { x: { beginAtZero: true, max: 100 } },
-    },
-  });
-}
-
-function renderGrid(body, r) {
-  const canvas = canvasIn(body);
-  chart = new Chart(canvas, {
-    type: 'scatter',
-    data: {
-      datasets: r.points.filter((p) => p.x !== null).map((p, i) => ({
-        label: p.label, data: [{ x: p.x, y: p.y }],
-        backgroundColor: PALETTE[i % PALETTE.length], pointRadius: 10,
-      })),
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      scales: {
-        x: { min: r.min, max: r.max, title: { display: true, text: r.xLabel } },
-        y: { min: r.min, max: r.max, title: { display: true, text: r.yLabel } },
-      },
-    },
-  });
-}
-
-function renderGuess(body, r) {
-  const canvas = canvasIn(body);
-  chart = new Chart(canvas, {
-    type: 'bar',
-    data: {
-      labels: r.histogram.map((b) => `${b.from}–${b.to}`),
-      datasets: [{ data: r.histogram.map((b) => b.count), backgroundColor: '#196cff' }],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: {
-        legend: { display: false },
-        title: {
-          display: true,
-          text: `Promedio: ${r.avg ?? '—'}${r.correct !== null ? ` · Respuesta correcta: ${r.correct}` : ''}`,
-        },
-      },
-      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
-    },
-  });
-}
-
-function renderPin(body, r) {
-  if (!r.image) { body.innerHTML = '<p class="center-note">Configura la URL de la imagen en el editor</p>'; return; }
-  body.innerHTML = `<div class="pin-box"><img src="${esc(r.image)}" alt="">
-    ${r.pins.map((p) => `<span class="pin-dot" style="left:${p.x * 100}%;top:${p.y * 100}%"></span>`).join('')}
-  </div>`;
-}
-
-function renderForm(body, r) {
-  body.innerHTML = `<table class="history-table"><thead><tr>
-      <th>Participante</th>${r.fields.map((f) => `<th>${esc(f)}</th>`).join('')}
-    </tr></thead><tbody>
-    ${r.submissions.map((sub) => `<tr><td>${esc(sub.name)}</td>
-      ${r.fields.map((_, i) => `<td>${esc(sub.values[i] ?? '')}</td>`).join('')}</tr>`).join('')}
-    </tbody></table>`;
+  if (slides[index] !== s) return; // cambió de slide mientras cargaba
+  renderSlide(parts, s, aggregate(s, responses, participants), theme, { interactive: true });
 }
 
 init();

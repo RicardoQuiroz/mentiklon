@@ -132,13 +132,13 @@ export async function listParticipants(sessionId) {
   return data;
 }
 
-export async function addScore(participantId, points) {
-  // lee y actualiza (suficiente para esta app; sin concurrencia sobre el mismo participante)
-  const { data, error } = await supa.from('participants')
-    .select('score').eq('id', participantId).single();
+export async function addScore(participant, points) {
+  // función en la BD: solo suma si el token del participante coincide (máx. 1000)
+  const { data, error } = await supa.rpc('add_score', {
+    p_participant: participant.id, p_token: participant.token, p_points: points,
+  });
   fail(error);
-  fail((await supa.from('participants')
-    .update({ score: data.score + points }).eq('id', participantId)).error);
+  return data;
 }
 
 // ── Respuestas ─────────────────────────────────────────────────────
@@ -209,6 +209,19 @@ export function watchSession(sessionId, { onResponse, onSession, onParticipants 
       () => onParticipants?.())
     .subscribe();
   return () => supa.removeChannel(channel);
+}
+
+// ── Archivos multimedia (Supabase Storage, solo el dueño sube) ──────
+export const MEDIA_BUCKET = 'mentiklon-media';
+
+export async function uploadMedia(file) {
+  if (file.size > 20 * 1024 * 1024) throw new Error('El archivo supera 20 MB');
+  const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const path = `${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supa.storage.from(MEDIA_BUCKET)
+    .upload(path, file, { contentType: file.type, cacheControl: '31536000' });
+  fail(error);
+  return supa.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl;
 }
 
 // ── Utilidades compartidas ────────────────────────────────────────

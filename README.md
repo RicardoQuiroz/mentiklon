@@ -4,6 +4,15 @@ Presentaciones interactivas con votación en tiempo real: panel de creación, pr
 
 > **¿Sin servidor propio?** Hay una segunda versión 100% estática en `docs/` que funciona con **Supabase + GitHub Pages** (sin Node ni Docker). Ver **INSTRUCCIONES-SUPABASE.md**. El resto de este README describe la versión con servidor Node propio.
 
+## Novedades de la versión estática (`docs/`)
+
+- **Acceso solo para el dueño** (Supabase Auth): las páginas de gestión piden iniciar sesión; votar sigue siendo público.
+- **Modo oscuro** de la interfaz (botón 🌙/☀️, se recuerda por navegador).
+- **Imágenes, audio, video y YouTube** en preguntas y opciones (URL o subida a Supabase Storage).
+- **Vista previa en vivo** en el editor con datos de ejemplo y el tipo de gráfico elegido.
+- **Diseño por presentación**: temas, colores de fondo/texto/acento, imagen de fondo, tipo y tamaño de letra.
+- **Enlace directo con el código** (`join.html?code=123456`) para copiar y pegar; el QR usa el mismo enlace.
+
 ## Cómo funciona la arquitectura
 
 El sistema replica el flujo de Mentimeter con tres piezas:

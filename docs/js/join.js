@@ -6,6 +6,15 @@ import {
   getLiveSessionByCode, getPresentation, joinParticipant, submitResponse,
   hasResponded, getResponses, addScore, watchSession, esc, qs,
 } from './supa.js';
+import { initDark } from './ui.js';
+import { mediaHTML, shieldMedia } from './media.js';
+import { applyTheme, themeOf } from './render.js';
+
+initDark();
+{
+  const img = document.createElement('img'); img.src = 'img/logo.png'; img.alt = '';
+  document.querySelector('.logo').prepend(img);
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -17,8 +26,19 @@ let quizState = null;      // {slideId, startedAt, timeLimit}
 let countdownInt = null;
 let unwatch = null;
 
-// Si la URL trae ?code=123456 (QR), autocompleta
-if (qs('code')) $('code').value = qs('code');
+// Enlace directo (?code=123456, también desde el QR): el código ya viene puesto
+const urlCode = (qs('code') || qs('c') || location.hash.slice(1) || '').replace(/\D/g, '');
+if (urlCode.length === 6) {
+  $('code').value = urlCode;
+  $('codeShown').textContent = urlCode.replace(/(\d{3})(\d{3})/, '$1 $2');
+  $('codeChip').hidden = false;
+  $('codeField').hidden = true;
+  $('name').focus();
+}
+$('changeCode').onclick = () => {
+  $('codeChip').hidden = true; $('codeField').hidden = false; $('code').value = ''; $('code').focus();
+};
+$('name').addEventListener('keyup', (e) => e.key === 'Enter' && join());
 
 $('joinBtn').onclick = join;
 $('code').addEventListener('keyup', (e) => e.key === 'Enter' && join());
@@ -39,6 +59,7 @@ async function join() {
 
     const pres = await getPresentation(session.presentation_id);
     slides = pres.slides;
+    applyTheme($('wrap'), themeOf(pres), { scale: 0.6 });
     quizState = session.quiz_state;
 
     $('joinCard').hidden = true;
@@ -60,6 +81,7 @@ function onSessionChange(row) {
   if (row.status === 'ended') {
     stopCountdown();
     $('questionP').textContent = 'La sesión ha finalizado';
+    $('mediaP').hidden = true;
     $('voteBody').innerHTML = '<p class="sent-note">¡Gracias por participar! 🎉</p>';
     unwatch?.();
     return;
@@ -91,10 +113,14 @@ async function setSlide(index) {
   $('timerP').textContent = '';
   if (!state.slide) {
     $('questionP').textContent = 'Espera a que empiece…';
+    $('mediaP').hidden = true;
     $('voteBody').innerHTML = '';
     return;
   }
   $('questionP').textContent = state.slide.config.question || '';
+  const qm = state.slide.config.media;
+  $('mediaP').innerHTML = qm ? mediaHTML(qm, 'question') : '';
+  $('mediaP').hidden = !qm;
   const answered = state.slide.type !== 'qa'
     && await hasResponded(session.id, state.slide.id, participant.id);
   if (answered) return sent();
@@ -116,7 +142,7 @@ async function submit(payload, after) {
         ? Date.now() - quizState.startedAt : timeLimit * 1000;
       const earned = quizScore(isQuizCorrect(slide, payload), elapsed, timeLimit);
       if (earned > 0) {
-        await addScore(participant.id, earned);
+        await addScore(participant, earned);
         state.score += earned;
         $('scoreP').textContent = `⭐ ${state.score}`;
       }
@@ -174,14 +200,25 @@ function renderVote(slide, results) {
   }
 }
 
+// Opción votable con su medio opcional (div en vez de <button> para que
+// el reproductor de audio/video o YouTube funcione dentro)
+function optionEl(text, media) {
+  const b = document.createElement('div');
+  b.className = 'vote-option';
+  b.setAttribute('role', 'button');
+  b.tabIndex = 0;
+  b.innerHTML = `${media ? mediaHTML(media, 'option') : ''}<span>${esc(text)}</span>`;
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
+  shieldMedia(b);
+  return b;
+}
+
 function voteChoice(body, c) {
   const wrap = document.createElement('div');
   wrap.className = 'vote-options';
   const selected = new Set();
   c.options.forEach((opt, i) => {
-    const b = document.createElement('button');
-    b.className = 'vote-option';
-    b.textContent = opt;
+    const b = optionEl(opt, c.optionMedia?.[i]);
     b.onclick = () => {
       if (c.multiple) {
         selected.has(i) ? selected.delete(i) : selected.add(i);
@@ -251,7 +288,7 @@ function voteRanking(body, c) {
     order.forEach((itemIdx, pos) => {
       const row = document.createElement('div');
       row.className = 'item';
-      row.innerHTML = `<b>${pos + 1}º</b><span>${esc(c.items[itemIdx])}</span>
+      row.innerHTML = `<b>${pos + 1}º</b>${c.itemMedia?.[itemIdx] ? mediaHTML(c.itemMedia[itemIdx], 'thumb') : ''}<span>${esc(c.items[itemIdx])}</span>
         <span class="arrows">
           <button class="btn small secondary" data-d="-1" ${pos === 0 ? 'disabled' : ''}>↑</button>
           <button class="btn small secondary" data-d="1" ${pos === order.length - 1 ? 'disabled' : ''}>↓</button>
@@ -319,12 +356,13 @@ function renderQAList(responses) {
 function voteQuizSelect(body, c) {
   const wrap = document.createElement('div');
   wrap.className = 'vote-options';
+  let done = false;
   c.options.forEach((opt, i) => {
-    const b = document.createElement('button');
-    b.className = 'vote-option';
-    b.textContent = opt;
+    const b = optionEl(opt, c.optionMedia?.[i]);
     b.onclick = () => {
-      wrap.querySelectorAll('button').forEach((x) => (x.disabled = true));
+      if (done) return;
+      done = true;
+      b.classList.add('selected');
       submit({ selected: i });
     };
     wrap.appendChild(b);
@@ -352,7 +390,7 @@ function votePoints100(body, c) {
   c.options.forEach((opt, i) => {
     const row = document.createElement('div');
     row.className = 'slider-row';
-    row.innerHTML = `<div class="lbl"><span>${esc(opt)}</span><b>0</b></div>`;
+    row.innerHTML = `${c.optionMedia?.[i] ? mediaHTML(c.optionMedia[i], 'option') : ''}<div class="lbl"><span>${esc(opt)}</span><b>0</b></div>`;
     const r = document.createElement('input');
     r.type = 'range'; r.min = 0; r.max = 100; r.value = 0;
     r.oninput = () => {

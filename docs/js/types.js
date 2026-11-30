@@ -138,3 +138,27 @@ export const TYPES = {
 export function newSlideConfig(type) {
   return JSON.parse(JSON.stringify(TYPES[type].defaults));
 }
+
+// Tipos de visualización elegibles (se muestran justo después del tipo de slide)
+export const VISUALIZATIONS = {
+  choice: {
+    key: 'chart',
+    options: [['bars', 'Barras', '📊'], ['donut', 'Dona', '🍩'], ['pie', 'Pastel', '🥧'], ['dots', 'Puntos', '⚪']],
+  },
+  scales: {
+    key: 'display',
+    options: [['sliders', 'Líneas', '📏'], ['spider', 'Araña', '🕸️']],
+  },
+  open: {
+    key: 'layout',
+    options: [['bubbles', 'Bocadillos', '💬'], ['grid', 'Cuadrícula', '🧱'], ['onebyone', 'Una por una', '1️⃣']],
+  },
+};
+
+// Listas cuyas opciones admiten imagen/audio/video (clave del array de medios paralelo)
+export const OPTION_MEDIA = {
+  choice: ['options', 'optionMedia'],
+  quiz_select: ['options', 'optionMedia'],
+  points100: ['options', 'optionMedia'],
+  ranking: ['items', 'itemMedia'],
+};

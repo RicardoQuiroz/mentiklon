@@ -5,20 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Presentación en vivo</title>
   <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" href="img/logo.png">
+  <script>(function(){var s=localStorage.getItem("menti_dark");if(s==="1"||(s===null&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"})()</script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/wordcloud2.js/1.2.2/wordcloud2.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 </head>
 <body>
-  <div class="present-wrap">
+  <div class="present-wrap" id="wrap">
     <div class="present-header">
-      <span class="join-hint">Entra en <b id="joinUrl">…</b> con el código</span>
+      <span class="join-hint">Entra en <b id="joinUrl">…</b> y usa el código</span>
       <span class="code" id="code">······</span>
+      <button class="btn secondary small" id="copyBtn" title="Copia un enlace que ya incluye el código">🔗 Copiar enlace directo</button>
       <div id="qrbox"></div>
     </div>
 
-    <div class="present-main">
-      <h1 id="question">Cargando…</h1>
+    <div class="present-main slide-grid">
+      <div class="q-media" id="media" hidden></div>
+      <h1 class="s-question" id="question">Cargando…</h1>
       <div class="present-body" id="body"></div>
     </div>
 

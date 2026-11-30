@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mis presentaciones</title>
   <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" href="img/logo.png">
+  <script>(function(){var s=localStorage.getItem("menti_dark");if(s==="1"||(s===null&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"})()</script>
 </head>
 <body>
   <div class="topbar">
@@ -21,6 +23,11 @@
 
 <script type="module">
 import { listPresentations, createPresentation, deletePresentation, createSession, esc } from './js/supa.js';
+import { requireOwner, signOut } from './js/auth.js';
+import { initChrome } from './js/ui.js';
+
+initChrome({ onSignOut: signOut });
+await requireOwner();
 
 const cards = document.getElementById('cards');
 const fmt = (d) => new Date(d).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });

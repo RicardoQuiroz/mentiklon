@@ -71,7 +71,7 @@ const AGGREGATORS = {
       order.forEach((itemIdx, pos) => { if (sums[itemIdx] !== undefined) sums[itemIdx] += pos + 1; });
     }
     const ranked = items
-      .map((label, i) => ({ label, avg: n ? +(sums[i] / n).toFixed(2) : null }))
+      .map((label, i) => ({ label, index: i, avg: n ? +(sums[i] / n).toFixed(2) : null }))
       .sort((a, b) => (a.avg ?? Infinity) - (b.avg ?? Infinity));
     return { kind: 'ranking', ranked, total: n };
   },
