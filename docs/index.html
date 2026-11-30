@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mis presentaciones</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <a class="logo" href="index.html">Mentiklon</a>
+    <div class="spacer"></div>
+    <a class="btn ghost" href="join.html">Entrar a votar</a>
+    <button class="btn" id="newBtn">+ Nueva presentación</button>
+  </div>
+  <div class="container">
+    <h2>Mis presentaciones</h2>
+    <div class="cards" id="cards"></div>
+    <p class="center-note" id="empty" hidden>Aún no tienes presentaciones. Crea la primera con "+ Nueva presentación".</p>
+  </div>
+
+<script type="module">
+import { listPresentations, createPresentation, deletePresentation, createSession, esc } from './js/supa.js';
+
+const cards = document.getElementById('cards');
+const fmt = (d) => new Date(d).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
+
+async function load() {
+  const list = await listPresentations();
+  document.getElementById('empty').hidden = list.length > 0;
+  cards.innerHTML = '';
+  for (const p of list) {
+    const el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = `
+      <h3>${esc(p.name)}</h3>
+      <div class="meta">${p.slide_count} slides · ${p.session_count} sesiones · ${fmt(p.updated_at)}</div>
+      <div class="actions">
+        <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
+        <button class="btn small secondary" data-act="present">Presentar</button>
+        <a class="btn small secondary" href="history.html?id=${p.id}">Historial</a>
+        <button class="btn small danger" data-act="del">Borrar</button>
+      </div>`;
+    el.querySelector('[data-act=present]').onclick = async () => {
+      const ses = await createSession(p.id);
+      location.href = `present.html?session=${ses.id}`;
+    };
+    el.querySelector('[data-act=del]').onclick = async () => {
+      if (!confirm(`¿Borrar "${p.name}" y todo su historial?`)) return;
+      await deletePresentation(p.id);
+      load();
+    };
+    cards.appendChild(el);
+  }
+}
+
+document.getElementById('newBtn').onclick = async () => {
+  const name = prompt('Nombre de la presentación:', 'Mi presentación');
+  if (name === null) return;
+  const p = await createPresentation(name);
+  location.href = `edit.html?id=${p.id}`;
+};
+
+load();
+</script>
+</body>
+</html>

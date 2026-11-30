@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Unirse a la presentación</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+  <div class="vote-wrap">
+    <a class="logo" href="/" style="font-weight:800;color:var(--brand);text-decoration:none;font-size:20px">Mentiklon</a>
+
+    <!-- Paso 1: código y nombre -->
+    <div class="vote-card" id="joinCard">
+      <h2>Únete a la presentación</h2>
+      <div class="field" style="margin-bottom:12px">
+        <label>Código de 6 dígitos</label>
+        <input class="input" id="code" inputmode="numeric" maxlength="6"
+               placeholder="123 456" style="font-size:22px;letter-spacing:.2em;text-align:center">
+      </div>
+      <div class="field" style="margin-bottom:16px">
+        <label>Tu nombre (opcional)</label>
+        <input class="input" id="name" maxlength="40" placeholder="Anónimo">
+      </div>
+      <button class="btn" id="joinBtn" style="width:100%">Entrar</button>
+      <p id="joinErr" style="color:var(--accent);font-size:14px"></p>
+    </div>
+
+    <!-- Paso 2: votación -->
+    <div class="vote-card" id="voteCard" hidden>
+      <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-bottom:10px">
+        <span id="pos"></span><span id="timerP"></span><span id="scoreP"></span>
+      </div>
+      <h2 id="questionP"></h2>
+      <div id="voteBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/join.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Editor</title>
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="topbar">
+    <a class="logo" href="index.html">Mentiklon</a>
+    <input class="input" id="presName" style="max-width:280px" placeholder="Nombre de la presentación">
+    <div class="spacer"></div>
+    <span id="saveState" style="color:var(--muted);font-size:13px"></span>
+    <a class="btn ghost" id="historyLink" href="#">Historial</a>
+    <button class="btn" id="presentBtn">▶ Presentar</button>
+  </div>
+
+  <div class="editor">
+    <aside class="slide-list" id="slideList"></aside>
+
+    <main class="preview">
+      <div class="preview-slide">
+        <h2 id="pvQuestion">—</h2>
+        <div class="preview-body" id="pvBody">Agrega un slide para empezar</div>
+      </div>
+    </main>
+
+    <aside class="config-panel" id="configPanel"></aside>
+  </div>
+
+  <script type="module" src="js/editor.js"></script>
+</body>
+</html>

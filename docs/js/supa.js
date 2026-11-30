@@ -1,0 +1,218 @@
+// Capa de datos: reemplaza la API REST y Socket.IO de la versión con
+// servidor propio. Habla directamente con Supabase (PostgREST + Realtime).
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+if (SUPABASE_URL.includes('TU-PROYECTO')) {
+  alert('Configura docs/js/config.js con la URL y la clave anon de tu proyecto de Supabase');
+}
+
+export const supa = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+const fail = (error) => { if (error) throw new Error(error.message); };
+
+// ── Presentaciones ─────────────────────────────────────────────────
+export async function listPresentations() {
+  const { data, error } = await supa
+    .from('presentations')
+    .select('*, slides(count), sessions(count)')
+    .order('updated_at', { ascending: false });
+  fail(error);
+  return data.map((p) => ({
+    ...p,
+    slide_count: p.slides?.[0]?.count ?? 0,
+    session_count: p.sessions?.[0]?.count ?? 0,
+  }));
+}
+
+export async function createPresentation(name) {
+  const { data, error } = await supa.from('presentations')
+    .insert({ name }).select().single();
+  fail(error);
+  return data;
+}
+
+export async function getPresentation(id) {
+  const { data, error } = await supa.from('presentations')
+    .select('*, slides(*)').eq('id', id).single();
+  fail(error);
+  data.slides.sort((a, b) => a.position - b.position);
+  return data;
+}
+
+export async function updatePresentation(id, fields) {
+  fail((await supa.from('presentations')
+    .update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)).error);
+}
+
+export async function deletePresentation(id) {
+  fail((await supa.from('presentations').delete().eq('id', id)).error);
+}
+
+// ── Slides ─────────────────────────────────────────────────────────
+export async function addSlide(presentationId, type, config, position) {
+  const { data, error } = await supa.from('slides')
+    .insert({ presentation_id: presentationId, type, config, position })
+    .select().single();
+  fail(error);
+  return data;
+}
+
+export async function updateSlide(id, { type, config }) {
+  fail((await supa.from('slides').update({ type, config }).eq('id', id)).error);
+}
+
+export async function deleteSlide(id) {
+  fail((await supa.from('slides').delete().eq('id', id)).error);
+}
+
+// ── Sesiones ───────────────────────────────────────────────────────
+export async function createSession(presentationId) {
+  for (let i = 0; i < 20; i++) {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const { data, error } = await supa.from('sessions')
+      .insert({ presentation_id: presentationId, code }).select().single();
+    if (!error) return data;
+    if (!String(error.message).match(/duplicate|unique/i)) fail(error);
+  }
+  throw new Error('No se pudo generar un código único');
+}
+
+export async function getSession(id) {
+  const { data, error } = await supa.from('sessions').select('*').eq('id', id).single();
+  fail(error);
+  return data;
+}
+
+export async function getLiveSessionByCode(code) {
+  const { data, error } = await supa.from('sessions')
+    .select('*').eq('code', code).eq('status', 'live').maybeSingle();
+  fail(error);
+  return data; // null si no existe
+}
+
+export async function updateSession(id, fields) {
+  fail((await supa.from('sessions').update(fields).eq('id', id)).error);
+}
+
+export async function listSessions(presentationId) {
+  const { data, error } = await supa.from('sessions')
+    .select('*, participants(count), responses(count)')
+    .eq('presentation_id', presentationId)
+    .order('started_at', { ascending: false });
+  fail(error);
+  return data.map((s) => ({
+    ...s,
+    participant_count: s.participants?.[0]?.count ?? 0,
+    response_count: s.responses?.[0]?.count ?? 0,
+  }));
+}
+
+// ── Participantes ──────────────────────────────────────────────────
+export async function joinParticipant(sessionId, name, token) {
+  if (token) {
+    const { data } = await supa.from('participants')
+      .select('*').eq('token', token).eq('session_id', sessionId).maybeSingle();
+    if (data) return data;
+  }
+  const newToken = crypto.randomUUID();
+  const { data, error } = await supa.from('participants')
+    .insert({ session_id: sessionId, token: newToken, name: (name || 'Anónimo').slice(0, 40) })
+    .select().single();
+  fail(error);
+  return data;
+}
+
+export async function listParticipants(sessionId) {
+  const { data, error } = await supa.from('participants')
+    .select('*').eq('session_id', sessionId);
+  fail(error);
+  return data;
+}
+
+export async function addScore(participantId, points) {
+  // lee y actualiza (suficiente para esta app; sin concurrencia sobre el mismo participante)
+  const { data, error } = await supa.from('participants')
+    .select('score').eq('id', participantId).single();
+  fail(error);
+  fail((await supa.from('participants')
+    .update({ score: data.score + points }).eq('id', participantId)).error);
+}
+
+// ── Respuestas ─────────────────────────────────────────────────────
+const MULTI_RESPONSE_TYPES = new Set(['qa']);
+
+export async function submitResponse(sessionId, slideType, slideId, participantId, payload) {
+  if (!MULTI_RESPONSE_TYPES.has(slideType)) {
+    const { data } = await supa.from('responses').select('id')
+      .eq('session_id', sessionId).eq('slide_id', slideId)
+      .eq('participant_id', participantId)
+      .maybeSingle();
+    if (data) {
+      fail((await supa.from('responses')
+        .update({ payload, created_at: new Date().toISOString() }).eq('id', data.id)).error);
+      return;
+    }
+  }
+  fail((await supa.from('responses').insert({
+    session_id: sessionId, slide_id: slideId, participant_id: participantId, payload,
+  })).error);
+}
+
+export async function getResponses(sessionId, slideId) {
+  const { data, error } = await supa.from('responses')
+    .select('*, participants(name)')
+    .eq('session_id', sessionId).eq('slide_id', slideId)
+    .order('created_at');
+  fail(error);
+  return data.map((r) => ({ ...r, participant_name: r.participants?.name || 'Anónimo' }));
+}
+
+export async function hasResponded(sessionId, slideId, participantId) {
+  const { data, error } = await supa.from('responses').select('id')
+    .eq('session_id', sessionId).eq('slide_id', slideId)
+    .eq('participant_id', participantId).limit(1);
+  fail(error);
+  return data.length > 0;
+}
+
+export async function getAllSessionData(sessionId) {
+  const session = await getSession(sessionId);
+  const pres = await getPresentation(session.presentation_id);
+  const participants = await listParticipants(sessionId);
+  const { data: responses, error } = await supa.from('responses')
+    .select('*, participants(name)').eq('session_id', sessionId).order('created_at');
+  fail(error);
+  return {
+    session, presentation: pres, slides: pres.slides, participants,
+    responses: responses.map((r) => ({ ...r, participant_name: r.participants?.name || 'Anónimo' })),
+  };
+}
+
+// ── Tiempo real ────────────────────────────────────────────────────
+// Suscripción a los cambios de una sesión. Callbacks:
+//   onResponse()      → llegó/cambió un voto
+//   onSession(row)    → cambió la sesión (slide actual, quiz, fin)
+//   onParticipants()  → se unió alguien
+export function watchSession(sessionId, { onResponse, onSession, onParticipants }) {
+  const channel = supa.channel(`session-${sessionId}`)
+    .on('postgres_changes',
+      { event: '*', schema: 'public', table: 'responses', filter: `session_id=eq.${sessionId}` },
+      () => onResponse?.())
+    .on('postgres_changes',
+      { event: 'UPDATE', schema: 'public', table: 'sessions', filter: `id=eq.${sessionId}` },
+      (p) => onSession?.(p.new))
+    .on('postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'participants', filter: `session_id=eq.${sessionId}` },
+      () => onParticipants?.())
+    .subscribe();
+  return () => supa.removeChannel(channel);
+}
+
+// ── Utilidades compartidas ────────────────────────────────────────
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+
+export const qs = (k) => new URLSearchParams(location.search).get(k);
+
+export const PALETTE = ['#196cff', '#ff5c74', '#ffc94d', '#2ec5a5', '#9b6cff', '#ff9350', '#37b6ff', '#7bd44d'];

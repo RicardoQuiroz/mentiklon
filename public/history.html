@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Historial de sesiones</title>
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.3/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="topbar">
+    <a class="logo" href="/">Mentiklon</a>
+    <b id="presTitle"></b>
+    <div class="spacer"></div>
+    <a class="btn ghost" id="editLink" href="#">Editar</a>
+  </div>
+
+  <div class="container">
+    <h2>Historial de sesiones</h2>
+    <table class="history-table" id="sesTable">
+      <thead><tr>
+        <th>Código</th><th>Inicio</th><th>Estado</th>
+        <th>Participantes</th><th>Respuestas</th><th></th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="center-note" id="empty" hidden>Todavía no hay sesiones. Presenta la presentación para generar la primera.</p>
+
+    <div id="results" style="margin-top:28px"></div>
+  </div>
+
+  <script type="module" src="/js/history.js"></script>
+</body>
+</html>
