@@ -16,13 +16,34 @@
     <button class="btn" id="newBtn">+ Nueva presentación</button>
   </div>
   <div class="container">
-    <h2>Mis presentaciones</h2>
+    <div class="dash-head">
+      <h2>Mis presentaciones <span class="count" id="count"></span></h2>
+      <div class="dash-tools">
+        <label class="search">
+          <span aria-hidden="true">🔎</span>
+          <input type="search" id="q" placeholder="Buscar en títulos, preguntas y opciones…" autocomplete="off" aria-label="Buscar presentaciones">
+        </label>
+        <label class="sort">
+          <span>Ordenar por</span>
+          <select id="sort">
+            <option value="updated">Última modificación</option>
+            <option value="created">Fecha de creación</option>
+            <option value="name">Nombre (A–Z)</option>
+            <option value="name_desc">Nombre (Z–A)</option>
+            <option value="responses">Más respuestas</option>
+            <option value="sessions">Más sesiones</option>
+            <option value="slides">Más slides</option>
+          </select>
+        </label>
+      </div>
+    </div>
     <div class="cards" id="cards"></div>
     <p class="center-note" id="empty" hidden>Aún no tienes presentaciones. Crea la primera con "+ Nueva presentación".</p>
+    <p class="center-note" id="noMatch" hidden></p>
   </div>
 
 <script type="module">
-import { listPresentations, createPresentation, deletePresentation, createSession, resetResponses, esc } from './js/supa.js';
+import { listPresentations, createPresentation, deletePresentation, createSession, resetResponses, setPinned, esc } from './js/supa.js';
 import { TYPES } from './js/types.js';
 import { requireOwner, signOut } from './js/auth.js';
 import { initChrome } from './js/ui.js';
@@ -30,57 +51,165 @@ import { initChrome } from './js/ui.js';
 initChrome({ onSignOut: signOut });
 await requireOwner();
 
-const cards = document.getElementById('cards');
+const $ = (id) => document.getElementById(id);
+const cards = $('cards');
 const fmt = (d) => new Date(d).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+// Búsqueda sin distinguir mayúsculas ni tildes
+const norm = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-async function load() {
-  const list = await listPresentations();
-  document.getElementById('empty').hidden = list.length > 0;
-  cards.innerHTML = '';
-  for (const p of list) {
-    const el = document.createElement('div');
-    el.className = 'card';
-    const first = p.slides.slice(0, 3);
-    const more = p.slide_count - first.length;
-    const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
-    el.innerHTML = `
-      <h3>${esc(p.name)}</h3>
-      <div class="meta">${plural(p.slide_count, 'slide', 'slides')} · ${fmt(p.updated_at)}</div>
-      ${first.length ? `<ol class="card-qs">
-        ${first.map((s) => `<li><span class="ic" title="${esc(TYPES[s.type]?.label || s.type)}">${TYPES[s.type]?.icon || '•'}</span><span class="q">${esc(s.config?.question || '(sin pregunta)')}</span></li>`).join('')}
-      </ol>${more > 0 ? `<div class="card-more">+ ${plural(more, 'slide más', 'slides más')}</div>` : ''}` : '<div class="card-more">Sin slides todavía</div>'}
-      <div class="card-stats">
-        <div class="stat"><b>${p.response_count}</b><span>${p.response_count === 1 ? 'respuesta' : 'respuestas'}</span></div>
-        <div class="stat"><b>${p.participant_count}</b><span>${p.participant_count === 1 ? 'participante' : 'participantes'}</span></div>
-        <div class="stat"><b>${p.session_count}</b><span>${p.session_count === 1 ? 'sesión' : 'sesiones'}</span></div>
-        <button class="btn small ghost reset" data-act="reset" title="Borrar todas las respuestas y sesiones de esta presentación" ${p.session_count ? '' : 'disabled'}>↺ Reiniciar</button>
-      </div>
-      <div class="actions">
-        <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
-        <button class="btn small secondary" data-act="present">Presentar</button>
-        <a class="btn small secondary" href="history.html?id=${p.id}">Historial</a>
-        <button class="btn small danger" data-act="del">Borrar</button>
-      </div>`;
-    el.querySelector('[data-act=present]').onclick = async () => {
-      const ses = await createSession(p.id);
-      location.href = `present.html?session=${ses.id}`;
-    };
-    el.querySelector('[data-act=reset]').onclick = async () => {
-      const live = p.live_count ? `\n\nOjo: tiene ${plural(p.live_count, 'sesión', 'sesiones')} en vivo, que se cerrará${p.live_count === 1 ? '' : 'n'}.` : '';
-      if (!confirm(`¿Reiniciar "${p.name}"?\n\nSe borrarán sus ${plural(p.response_count, 'respuesta', 'respuestas')}, ${plural(p.participant_count, 'participante', 'participantes')} y ${plural(p.session_count, 'sesión', 'sesiones')} del historial. Las slides no se tocan. No se puede deshacer.${live}`)) return;
-      await resetResponses(p.id);
-      load();
-    };
-    el.querySelector('[data-act=del]').onclick = async () => {
-      if (!confirm(`¿Borrar "${p.name}" y todo su historial?`)) return;
-      await deletePresentation(p.id);
-      load();
-    };
-    cards.appendChild(el);
-  }
+let all = [];
+
+// Todo el texto de una slide (pregunta, opciones, afirmaciones, campos…), sin URLs de medios
+function slideTexts(config) {
+  const out = [];
+  const walk = (v, key) => {
+    if (typeof v === 'string') {
+      if (!/media|image|^bg/i.test(key) && !/^https?:\/\//.test(v)) out.push(v);
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === 'object') Object.entries(v).forEach(([k, x]) => walk(x, k));
+  };
+  walk(config, '');
+  return out;
 }
 
-document.getElementById('newBtn').onclick = async () => {
+// Resalta las coincidencias conservando las tildes del texto original
+// (quitar tildes con NFD + filtro no cambia la longitud del texto ya compuesto en NFC)
+function mark(text, q) {
+  const t = String(text ?? '').normalize('NFC');
+  if (!q) return esc(t);
+  const n = norm(t);
+  if (n.length !== t.length) return esc(t);
+  let html = '', i = 0, j;
+  while ((j = n.indexOf(q, i)) !== -1) {
+    html += esc(t.slice(i, j)) + '<mark>' + esc(t.slice(j, j + q.length)) + '</mark>';
+    i = j + q.length;
+  }
+  return html + esc(t.slice(i));
+}
+
+const SORTS = {
+  updated: (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
+  created: (a, b) => new Date(b.created_at) - new Date(a.created_at),
+  name: (a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true }),
+  name_desc: (a, b) => b.name.localeCompare(a.name, 'es', { sensitivity: 'base', numeric: true }),
+  responses: (a, b) => b.response_count - a.response_count,
+  sessions: (a, b) => b.session_count - a.session_count,
+  slides: (a, b) => b.slide_count - a.slide_count,
+};
+
+async function load() {
+  all = (await listPresentations()).map((p) => ({
+    ...p,
+    _name: norm(p.name),
+    _slides: p.slides.map((s) => norm(slideTexts(s.config).join(' \u0001 '))),
+  }));
+  render();
+}
+
+function render() {
+  const raw = $('q').value.trim();
+  const q = norm(raw);
+  const cmp = SORTS[$('sort').value] || SORTS.updated;
+  const list = all
+    .map((p) => {
+      if (!q) return { p, hits: [] };
+      const hits = p._slides.map((t, i) => (t.includes(q) ? i : -1)).filter((i) => i >= 0);
+      return p._name.includes(q) || hits.length ? { p, hits } : null;
+    })
+    .filter(Boolean)
+    .sort((x, y) => (y.p.pinned - x.p.pinned) || cmp(x.p, y.p) || SORTS.updated(x.p, y.p));
+
+  $('empty').hidden = all.length > 0;
+  $('noMatch').hidden = !(all.length && !list.length);
+  $('noMatch').textContent = `Ninguna presentación contiene "${raw}".`;
+  $('count').textContent = all.length ? (q ? `${list.length} de ${all.length}` : `${all.length}`) : '';
+  cards.innerHTML = '';
+  for (const { p, hits } of list) cards.appendChild(card(p, hits, q));
+}
+
+function questionLi(s, i, q, isHit) {
+  const t = TYPES[s.type];
+  let extra = '';
+  // Si la coincidencia está en una opción y no en la pregunta, mostrar esa opción
+  if (isHit && !norm(s.config?.question).includes(q)) {
+    const m = slideTexts(s.config).find((x) => norm(x).includes(q));
+    if (m) extra = `<span class="hit-opt">↳ ${mark(m, q)}</span>`;
+  }
+  return `<li class="${isHit ? 'hit' : ''}"><span class="ic" title="${esc(t?.label || s.type)}">${t?.icon || '•'}</span>`
+    + `<span class="q"><span class="qt"><span class="n">${i + 1}.</span> ${mark(s.config?.question || '(sin pregunta)', q)}</span>${extra}</span></li>`;
+}
+
+function card(p, hits, q) {
+  const el = document.createElement('div');
+  el.className = 'card' + (p.pinned ? ' pinned' : '');
+  // Las 3 primeras slides y, al buscar, además las que coinciden
+  const shown = new Set([0, 1, 2].filter((i) => i < p.slides.length));
+  hits.forEach((i) => shown.add(i));
+  const idx = [...shown].sort((a, b) => a - b);
+  const more = p.slide_count - idx.length;
+  el.innerHTML = `
+    <button class="pin" data-act="pin" aria-pressed="${p.pinned}" title="${p.pinned ? 'Desfijar' : 'Fijar arriba'}">📌</button>
+    <h3>${mark(p.name, q)}</h3>
+    <div class="meta">${plural(p.slide_count, 'slide', 'slides')} · ${fmt(p.updated_at)}</div>
+    ${idx.length ? `<ol class="card-qs">
+      ${idx.map((i, k) => (k > 0 && i - idx[k - 1] > 1 ? '<li class="gap">⋯</li>' : '') + questionLi(p.slides[i], i, q, hits.includes(i))).join('')}
+    </ol>${more > 0 ? `<div class="card-more">+ ${plural(more, 'slide más', 'slides más')}</div>` : ''}` : '<div class="card-more">Sin slides todavía</div>'}
+    <div class="card-stats">
+      <div class="stat"><b>${p.response_count}</b><span>${p.response_count === 1 ? 'respuesta' : 'respuestas'}</span></div>
+      <div class="stat"><b>${p.participant_count}</b><span>${p.participant_count === 1 ? 'participante' : 'participantes'}</span></div>
+      <div class="stat"><b>${p.session_count}</b><span>${p.session_count === 1 ? 'sesión' : 'sesiones'}</span></div>
+      <button class="btn small ghost reset" data-act="reset" title="Borrar todas las respuestas y sesiones de esta presentación" ${p.session_count ? '' : 'disabled'}>↺ Reiniciar</button>
+    </div>
+    <div class="actions">
+      <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
+      <button class="btn small secondary" data-act="present">Presentar</button>
+      <a class="btn small secondary" href="history.html?id=${p.id}">Historial</a>
+      <button class="btn small danger" data-act="del">Borrar</button>
+    </div>`;
+  el.querySelector('[data-act=pin]').onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    try {
+      await setPinned(p.id, !p.pinned);
+      p.pinned = !p.pinned;
+      render();
+    } catch (e) {
+      btn.disabled = false;
+      alert('No se pudo fijar: ' + e.message);
+    }
+  };
+  el.querySelector('[data-act=present]').onclick = async () => {
+    const ses = await createSession(p.id);
+    location.href = `present.html?session=${ses.id}`;
+  };
+  el.querySelector('[data-act=reset]').onclick = async () => {
+    const live = p.live_count ? `\n\nOjo: tiene ${plural(p.live_count, 'sesión', 'sesiones')} en vivo, que se cerrará${p.live_count === 1 ? '' : 'n'}.` : '';
+    if (!confirm(`¿Reiniciar "${p.name}"?\n\nSe borrarán sus ${plural(p.response_count, 'respuesta', 'respuestas')}, ${plural(p.participant_count, 'participante', 'participantes')} y ${plural(p.session_count, 'sesión', 'sesiones')} del historial. Las slides no se tocan. No se puede deshacer.${live}`)) return;
+    await resetResponses(p.id);
+    load();
+  };
+  el.querySelector('[data-act=del]').onclick = async () => {
+    if (!confirm(`¿Borrar "${p.name}" y todo su historial?`)) return;
+    await deletePresentation(p.id);
+    load();
+  };
+  return el;
+}
+
+// El orden elegido se recuerda entre visitas
+const savedSort = localStorage.getItem('menti_sort');
+if (savedSort && SORTS[savedSort]) $('sort').value = savedSort;
+$('sort').onchange = () => { localStorage.setItem('menti_sort', $('sort').value); render(); };
+$('q').oninput = render;
+// Atajos: "/" para buscar, Esc para limpiar la búsqueda
+document.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  if (e.key === '/' && !typing) { e.preventDefault(); $('q').focus(); }
+  if (e.key === 'Escape' && document.activeElement === $('q')) { $('q').value = ''; render(); }
+});
+
+$('newBtn').onclick = async () => {
   const name = prompt('Nombre de la presentación:', 'Mi presentación');
   if (name === null) return;
   const p = await createPresentation(name);

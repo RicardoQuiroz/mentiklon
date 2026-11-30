@@ -11,6 +11,7 @@ La carpeta `docs/` contiene la versión estática de la app: no necesita servido
 4b. Las tablas se crean en un esquema propio llamado `mentiklon` (así la app puede compartir proyecto con otras sin mezclar tablas). Ve a **Integrations → Data API → Settings → Exposed schemas**, marca `mentiklon` y pulsa **Save**. Sin este paso la app da error "schema must be one of…".
 5. En una **nueva query**, pega el contenido de `supabase/02_seed.sql` y pulsa **Run**. Esto crea la presentación "Demo Mentiklon" con 8 slides y una sesión finalizada con 3 participantes y 18 respuestas, para que puedas verificar el historial de inmediato.
 5b. En otra **nueva query**, ejecuta `supabase/03_dueno_y_diseno.sql`. Activa el acceso solo para el dueño, el diseño por presentación y el almacenamiento de imágenes/audio/video (bucket `mentiklon-media`, máx. 20 MB por archivo).
+5b2. En otra **nueva query**, ejecuta `supabase/04_fijar.sql`. Añade la columna `pinned` para fijar presentaciones con la chincheta 📌.
 5c. Crea tu cuenta de dueño: **Authentication → Users → Add user → Create new user** (correo + contraseña, marca *Auto Confirm User*). La **primera** cuenta que inicie sesión en `login.html` queda registrada como dueña; ninguna otra podrá entrar después. Para cambiar de dueño: `DELETE FROM mentiklon.owners;` y vuelve a iniciar sesión con la cuenta nueva.
 6. Comprueba en **Table Editor** (eligiendo el esquema `mentiklon`) que existen las tablas `presentations`, `slides`, `sessions`, `participants` y `responses` con datos.
 

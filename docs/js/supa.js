@@ -35,6 +35,12 @@ export async function listPresentations() {
   });
 }
 
+// Fija o desfija una presentación (no cambia su fecha de modificación)
+export async function setPinned(id, pinned) {
+  const { error } = await supa.from('presentations').update({ pinned }).eq('id', id);
+  fail(error);
+}
+
 // Reinicia el contador: borra todas las sesiones de la presentación
 // (y con ellas, por cascada, sus participantes y respuestas).
 export async function resetResponses(presentationId) {
