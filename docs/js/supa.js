@@ -232,6 +232,50 @@ export function watchSession(sessionId, { onResponse, onSession, onParticipants 
   return () => supa.removeChannel(channel);
 }
 
+// ── Incrustación (iframe en un LMS como Moodle) ─────────────────────
+// Datos mínimos para la sala de espera; null si el enlace no es válido
+// o la incrustación está desactivada.
+export async function getEmbedInfo(token) {
+  const { data, error } = await supa.rpc('embed_info', { p_token: token });
+  fail(error);
+  return data;
+}
+
+export async function updateEmbed(id, fields) {
+  const { data, error } = await supa.from('presentations')
+    .update(fields).eq('id', id).select('embed_enabled, embed_token').single();
+  fail(error);
+  return data;
+}
+
+// Avisa cuando se abre o cierra una sesión de la presentación
+export function watchPresentationSessions(presentationId, onChange) {
+  const channel = supa.channel(`pres-${presentationId}-${Math.random().toString(36).slice(2)}`)
+    .on('postgres_changes',
+      { event: '*', schema: SCHEMA, table: 'sessions', filter: `presentation_id=eq.${presentationId}` },
+      () => onChange())
+    .subscribe();
+  return () => supa.removeChannel(channel);
+}
+
+// ── Etiquetas ───────────────────────────────────────────────────────
+export function cleanTag(t) {
+  return String(t ?? '').replace(/\s+/g, ' ').trim().slice(0, 30);
+}
+
+export async function setTags(id, tags) {
+  const seen = new Set();
+  const clean = tags.map(cleanTag).filter((t) => {
+    const k = t.toLowerCase();
+    if (!t || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const { error } = await supa.from('presentations').update({ tags: clean }).eq('id', id);
+  fail(error);
+  return clean;
+}
+
 // ── Archivos multimedia (Supabase Storage, solo el dueño sube) ──────
 export const MEDIA_BUCKET = 'mentiklon-media';
 

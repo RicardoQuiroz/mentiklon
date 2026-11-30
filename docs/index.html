@@ -21,8 +21,12 @@
       <div class="dash-tools">
         <label class="search">
           <span aria-hidden="true">🔎</span>
-          <input type="search" id="q" placeholder="Buscar en títulos, preguntas y opciones…" autocomplete="off" aria-label="Buscar presentaciones">
+          <input type="search" id="q" placeholder="Buscar en títulos, etiquetas, preguntas y opciones…" autocomplete="off" aria-label="Buscar presentaciones">
         </label>
+        <div class="seg" role="group" aria-label="Buscar en" id="mode">
+          <button type="button" data-mode="all" aria-pressed="true">Todo</button>
+          <button type="button" data-mode="tags" aria-pressed="false">🏷️ Solo etiquetas</button>
+        </div>
         <label class="sort">
           <span>Ordenar por</span>
           <select id="sort">
@@ -37,13 +41,64 @@
         </label>
       </div>
     </div>
+    <div class="tag-bar" id="tagBar" hidden></div>
+    <datalist id="allTags"></datalist>
     <div class="cards" id="cards"></div>
     <p class="center-note" id="empty" hidden>Aún no tienes presentaciones. Crea la primera con "+ Nueva presentación".</p>
     <p class="center-note" id="noMatch" hidden></p>
   </div>
 
+  <!-- Incrustar en Moodle / LMS -->
+  <dialog class="modal" id="embedDlg">
+    <form method="dialog" class="modal-head">
+      <h3>Incrustar <span id="embedName"></span></h3>
+      <button class="btn ghost small" aria-label="Cerrar">✕</button>
+    </form>
+    <label class="switch-row">
+      <input type="checkbox" id="embedOn">
+      <span><b>Permitir incrustar esta presentación</b><br>
+      <small>Mientras no la presentes, tus estudiantes verán una sala de espera. Cuando pulses <b>Presentar</b>, la pantalla cambiará sola para que puedan responder.</small></span>
+    </label>
+    <div id="embedBody">
+      <label class="switch-row">
+        <input type="checkbox" id="embedShowQ" checked>
+        <span>Mostrar las preguntas en la sala de espera<br>
+        <small>Si lo desmarcas, solo verán el tipo de cada actividad (útil para cuestionarios).</small></span>
+      </label>
+      <div class="field">
+        <label for="embedHeight">Alto del marco</label>
+        <select id="embedHeight">
+          <option value="500">500 px</option>
+          <option value="650" selected>650 px</option>
+          <option value="800">800 px</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="embedCode">Código para pegar en Moodle</label>
+        <textarea id="embedCode" class="input mono" rows="5" readonly></textarea>
+      </div>
+      <div class="modal-actions">
+        <button class="btn" id="embedCopy" type="button">📋 Copiar código</button>
+        <a class="btn secondary" id="embedOpen" target="_blank" rel="noopener">Abrir vista previa ↗</a>
+        <button class="btn ghost small" id="embedRotate" type="button" title="Crea un enlace nuevo; los iframes ya pegados dejarán de funcionar">↻ Nuevo enlace</button>
+      </div>
+      <details class="help">
+        <summary>¿Cómo lo pego en Moodle?</summary>
+        <ol>
+          <li>En tu curso, activa la edición y añade una <b>Página</b> o un <b>Área de texto y medios</b> (o edita la descripción de cualquier actividad).</li>
+          <li>En el editor de texto, abre <b>Código fuente</b> (botón <code>&lt;/&gt;</code>, o <i>Herramientas → Código fuente</i>).</li>
+          <li>Pega el código, guarda y listo. Si Moodle borra el iframe, pide al administrador que permita contenido incrustado para profesores (permiso <i>moodle/site:trustcontent</i>).</li>
+        </ol>
+      </details>
+    </div>
+    <p class="err" id="embedErr"></p>
+  </dialog>
+
 <script type="module">
-import { listPresentations, createPresentation, deletePresentation, createSession, resetResponses, setPinned, esc } from './js/supa.js';
+import {
+  listPresentations, createPresentation, deletePresentation, createSession, resetResponses,
+  setPinned, setTags, cleanTag, updateEmbed, esc,
+} from './js/supa.js';
 import { TYPES } from './js/types.js';
 import { requireOwner, signOut } from './js/auth.js';
 import { initChrome } from './js/ui.js';
@@ -98,12 +153,58 @@ const SORTS = {
   slides: (a, b) => b.slide_count - a.slide_count,
 };
 
+// ── Etiquetas ─────────────────────────────────────────────────────
+// Color estable por etiqueta (mismo texto → mismo tono)
+function tagHue(t) {
+  let h = 0;
+  for (const ch of norm(t)) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
+const tagStyle = (t) => `--tag-h:${tagHue(t)}`;
+
+function prep(p) {
+  p.tags = p.tags || [];
+  p._name = norm(p.name);
+  p._tags = p.tags.map(norm);
+  p._slides = p.slides.map((s) => norm(slideTexts(s.config).join(' \u0001 ')));
+  return p;
+}
+
+let mode = localStorage.getItem('menti_search_mode') === 'tags' ? 'tags' : 'all';
+function setMode(m) {
+  mode = m;
+  localStorage.setItem('menti_search_mode', m);
+  $('mode').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  $('q').placeholder = m === 'tags' ? 'Buscar por etiqueta…' : 'Buscar en títulos, etiquetas, preguntas y opciones…';
+}
+
+function renderTagBar(activeQ) {
+  const counts = new Map();
+  for (const p of all) for (const t of p.tags) {
+    const k = t.toLowerCase();
+    const e = counts.get(k) || { t, n: 0 };
+    e.n++;
+    counts.set(k, e);
+  }
+  const tags = [...counts.values()].sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, 'es'));
+  $('allTags').innerHTML = tags.map((e) => `<option value="${esc(e.t)}"></option>`).join('');
+  $('tagBar').hidden = !tags.length;
+  $('tagBar').innerHTML = '<span class="lbl">Etiquetas:</span>' + tags.map((e) => {
+    const on = mode === 'tags' && activeQ && norm(e.t) === activeQ;
+    return `<button type="button" class="tag${on ? ' on' : ''}" style="${tagStyle(e.t)}" data-tag="${esc(e.t)}" aria-pressed="${on}">${esc(e.t)} <span class="c">${e.n}</span></button>`;
+  }).join('');
+  $('tagBar').querySelectorAll('[data-tag]').forEach((b) => {
+    b.onclick = () => filterByTag(b.dataset.tag, b.getAttribute('aria-pressed') === 'true');
+  });
+}
+
+function filterByTag(tag, toggleOff) {
+  if (toggleOff) { $('q').value = ''; } else { setMode('tags'); $('q').value = tag; }
+  render();
+}
+
 async function load() {
-  all = (await listPresentations()).map((p) => ({
-    ...p,
-    _name: norm(p.name),
-    _slides: p.slides.map((s) => norm(slideTexts(s.config).join(' \u0001 '))),
-  }));
+  all = (await listPresentations()).map(prep);
   render();
 }
 
@@ -114,19 +215,119 @@ function render() {
   const list = all
     .map((p) => {
       if (!q) return { p, hits: [] };
+      const inTags = p._tags.some((t) => t.includes(q));
+      if (mode === 'tags') return inTags ? { p, hits: [] } : null;
       const hits = p._slides.map((t, i) => (t.includes(q) ? i : -1)).filter((i) => i >= 0);
-      return p._name.includes(q) || hits.length ? { p, hits } : null;
+      return p._name.includes(q) || inTags || hits.length ? { p, hits } : null;
     })
     .filter(Boolean)
     .sort((x, y) => (y.p.pinned - x.p.pinned) || cmp(x.p, y.p) || SORTS.updated(x.p, y.p));
 
+  renderTagBar(q);
   $('empty').hidden = all.length > 0;
   $('noMatch').hidden = !(all.length && !list.length);
-  $('noMatch').textContent = `Ninguna presentación contiene "${raw}".`;
+  $('noMatch').textContent = mode === 'tags'
+    ? `Ninguna presentación tiene una etiqueta con "${raw}".`
+    : `Ninguna presentación contiene "${raw}".`;
   $('count').textContent = all.length ? (q ? `${list.length} de ${all.length}` : `${all.length}`) : '';
   cards.innerHTML = '';
-  for (const { p, hits } of list) cards.appendChild(card(p, hits, q));
+  // En modo "solo etiquetas" no se resaltan títulos ni preguntas
+  for (const { p, hits } of list) cards.appendChild(card(p, hits, mode === 'tags' ? '' : q, q));
 }
+
+// Fila de etiquetas de una tarjeta, con edición en línea
+function tagsRow(p, tagQ) {
+  const row = document.createElement('div');
+  row.className = 'card-tags';
+  const draw = () => {
+    row.innerHTML = p.tags.map((t, i) => `<span class="tag${tagQ && norm(t).includes(tagQ) ? ' on' : ''}" style="${tagStyle(t)}">`
+      + `<button type="button" class="tag-txt" data-i="${i}" title="Ver todas las de «${esc(t)}»">${esc(t)}</button>`
+      + `<button type="button" class="tag-x" data-x="${i}" aria-label="Quitar etiqueta ${esc(t)}">×</button></span>`).join('')
+      + '<button type="button" class="tag-add" title="Añadir etiqueta">+ etiqueta</button>';
+    row.querySelectorAll('[data-i]').forEach((b) => { b.onclick = () => filterByTag(p.tags[+b.dataset.i]); });
+    row.querySelectorAll('[data-x]').forEach((b) => { b.onclick = () => save(p.tags.filter((_, i) => i !== +b.dataset.x)); });
+    row.querySelector('.tag-add').onclick = edit;
+  };
+  const save = async (tags) => {
+    try {
+      p.tags = await setTags(p.id, tags);
+      prep(p);
+      render();
+    } catch (e) { alert('No se pudieron guardar las etiquetas: ' + e.message); draw(); }
+  };
+  const edit = () => {
+    const input = document.createElement('input');
+    input.className = 'tag-input';
+    input.setAttribute('list', 'allTags');
+    input.maxLength = 30;
+    input.placeholder = 'Nueva etiqueta y Enter';
+    row.querySelector('.tag-add').replaceWith(input);
+    input.focus();
+    let done = false;
+    const commit = (keepOpen) => {
+      if (done) return;
+      const parts = input.value.split(',').map(cleanTag).filter(Boolean);
+      if (!parts.length) { if (!keepOpen) { done = true; draw(); } return; }
+      done = true;
+      save([...p.tags, ...parts]).then(() => {
+        if (keepOpen) [...cards.children].find((c) => c.dataset.id === String(p.id))?.querySelector('.tag-add')?.click();
+      });
+    };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); commit(true); }
+      if (e.key === 'Escape') { done = true; draw(); }
+    };
+    input.onblur = () => commit(false);
+  };
+  draw();
+  return row;
+}
+
+// ── Diálogo de incrustación ───────────────────────────────────────
+let embedP = null;
+function embedUrl() {
+  const u = new URL('embed.html', location.href);
+  u.searchParams.set('t', embedP.embed_token);
+  if (!$('embedShowQ').checked) u.searchParams.set('q', '0');
+  return u.href;
+}
+function drawEmbed() {
+  $('embedName').textContent = `«${embedP.name}»`;
+  $('embedOn').checked = embedP.embed_enabled;
+  $('embedBody').hidden = !embedP.embed_enabled;
+  const url = embedUrl();
+  $('embedCode').value = `<iframe src="${url}" title="${esc(embedP.name)}" width="100%" height="${$('embedHeight').value}" `
+    + `style="border:0;border-radius:12px;max-width:100%" allow="autoplay; fullscreen; clipboard-write" loading="lazy"></iframe>`;
+  $('embedOpen').href = url;
+}
+async function saveEmbed(fields) {
+  $('embedErr').textContent = '';
+  try {
+    Object.assign(embedP, await updateEmbed(embedP.id, fields));
+    drawEmbed();
+    render();
+  } catch (e) { $('embedErr').textContent = e.message; drawEmbed(); }
+}
+function openEmbed(p) {
+  embedP = p;
+  $('embedErr').textContent = '';
+  drawEmbed();
+  $('embedDlg').showModal();
+}
+$('embedOn').onchange = () => saveEmbed({ embed_enabled: $('embedOn').checked });
+$('embedShowQ').onchange = drawEmbed;
+$('embedHeight').onchange = drawEmbed;
+$('embedCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('embedCode').value); }
+  catch { $('embedCode').select(); document.execCommand('copy'); }
+  $('embedCopy').textContent = '✅ Copiado';
+  setTimeout(() => { $('embedCopy').textContent = '📋 Copiar código'; }, 1800);
+};
+$('embedRotate').onclick = () => {
+  if (!confirm('¿Crear un enlace nuevo?\n\nLos iframes que ya hayas pegado en Moodle dejarán de funcionar y tendrás que pegar el código nuevo.')) return;
+  saveEmbed({ embed_token: crypto.randomUUID() });
+};
+$('embedDlg').addEventListener('click', (e) => { if (e.target === $('embedDlg')) $('embedDlg').close(); });
 
 function questionLi(s, i, q, isHit) {
   const t = TYPES[s.type];
@@ -140,9 +341,10 @@ function questionLi(s, i, q, isHit) {
     + `<span class="q"><span class="qt"><span class="n">${i + 1}.</span> ${mark(s.config?.question || '(sin pregunta)', q)}</span>${extra}</span></li>`;
 }
 
-function card(p, hits, q) {
+function card(p, hits, q, tagQ) {
   const el = document.createElement('div');
   el.className = 'card' + (p.pinned ? ' pinned' : '');
+  el.dataset.id = p.id;
   // Las 3 primeras slides y, al buscar, además las que coinciden
   const shown = new Set([0, 1, 2].filter((i) => i < p.slides.length));
   hits.forEach((i) => shown.add(i));
@@ -165,8 +367,11 @@ function card(p, hits, q) {
       <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
       <button class="btn small secondary" data-act="present">Presentar</button>
       <a class="btn small secondary" href="history.html?id=${p.id}">Historial</a>
+      <button class="btn small secondary" data-act="embed" title="Código iframe para Moodle u otro LMS">&lt;/&gt; Incrustar${p.embed_enabled ? ' <span class="dot-on" title="Incrustación activa"></span>' : ''}</button>
       <button class="btn small danger" data-act="del">Borrar</button>
     </div>`;
+  el.querySelector('.meta').after(tagsRow(p, tagQ));
+  el.querySelector('[data-act=embed]').onclick = () => openEmbed(p);
   el.querySelector('[data-act=pin]').onclick = async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true;
@@ -202,6 +407,8 @@ const savedSort = localStorage.getItem('menti_sort');
 if (savedSort && SORTS[savedSort]) $('sort').value = savedSort;
 $('sort').onchange = () => { localStorage.setItem('menti_sort', $('sort').value); render(); };
 $('q').oninput = render;
+setMode(mode);
+$('mode').querySelectorAll('button').forEach((b) => { b.onclick = () => { setMode(b.dataset.mode); render(); $('q').focus(); }; });
 // Atajos: "/" para buscar, Esc para limpiar la búsqueda
 document.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);

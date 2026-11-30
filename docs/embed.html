@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Actividad Mentiklon</title>
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="icon" href="img/logo.png">
+  <script>(function(){var s=localStorage.getItem("menti_dark");if(s==="1"||(s===null&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark"})()</script>
+</head>
+<body class="embed-body">
+  <div class="embed-wrap themed" id="wrap">
+    <div class="embed-card" id="card">
+      <div class="embed-status" id="status"><span class="pulse"></span><span id="statusTxt">Cargando…</span></div>
+      <h1 class="s-question" id="title"></h1>
+      <p class="embed-lead" id="lead"></p>
+      <ol class="embed-list" id="list"></ol>
+    </div>
+    <div class="embed-foot"><img src="img/logo.png" alt=""> Mentiklon</div>
+  </div>
+  <script type="module" src="js/embed.js"></script>
+</body>
+</html>

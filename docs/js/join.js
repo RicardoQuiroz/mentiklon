@@ -35,6 +35,21 @@ if (urlCode.length === 6) {
   $('codeField').hidden = true;
   $('name').focus();
 }
+// Dentro de un iframe (embed.html): al terminar, volver a la sala de espera
+const embedToken = /^[0-9a-f-]{36}$/i.test(qs('embed') || '') ? qs('embed') : null;
+function backToEmbed(delayMs) {
+  if (!embedToken) return;
+  const url = new URL('embed.html', location.href);
+  url.searchParams.set('t', embedToken);
+  if (qs('q') === '0') url.searchParams.set('q', '0');
+  setTimeout(() => location.replace(url), delayMs);
+}
+if (embedToken) {
+  document.body.classList.add('is-embed');
+  // Recordar el nombre para las siguientes actividades del curso
+  try { $('name').value = localStorage.getItem('menti_name') || ''; } catch { /* almacenamiento bloqueado */ }
+}
+
 $('changeCode').onclick = () => {
   $('codeChip').hidden = true; $('codeField').hidden = false; $('code').value = ''; $('code').focus();
 };
@@ -49,7 +64,14 @@ async function join() {
     if (code.length !== 6) { $('joinErr').textContent = 'El código tiene 6 dígitos'; return; }
 
     session = await getLiveSessionByCode(code);
-    if (!session) { $('joinErr').textContent = 'Código no válido o sesión finalizada'; return; }
+    if (!session) {
+      $('joinErr').textContent = embedToken ? 'La sesión ya terminó. Volviendo a la sala de espera…' : 'Código no válido o sesión finalizada';
+      backToEmbed(2500);
+      return;
+    }
+    if (embedToken) {
+      try { localStorage.setItem('menti_name', $('name').value.trim()); } catch { /* almacenamiento bloqueado */ }
+    }
 
     const token = sessionStorage.getItem('menti_token');
     participant = await joinParticipant(session.id, $('name').value.trim() || 'Anónimo', token);
@@ -82,8 +104,10 @@ function onSessionChange(row) {
     stopCountdown();
     $('questionP').textContent = 'La sesión ha finalizado';
     $('mediaP').hidden = true;
-    $('voteBody').innerHTML = '<p class="sent-note">¡Gracias por participar! 🎉</p>';
+    $('voteBody').innerHTML = '<p class="sent-note">¡Gracias por participar! 🎉</p>'
+      + (embedToken ? '<p class="embed-back">Volviendo a la sala de espera…</p>' : '');
     unwatch?.();
+    backToEmbed(6000);
     return;
   }
   const prevQuiz = JSON.stringify(quizState);
