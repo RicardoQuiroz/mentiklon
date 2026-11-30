@@ -17,14 +17,29 @@ const fail = (error) => { if (error) throw new Error(error.message); };
 export async function listPresentations() {
   const { data, error } = await supa
     .from('presentations')
-    .select('*, slides(count), sessions(count)')
+    .select('*, slides(id, position, type, config, responses(count)), sessions(id, status, participants(count))')
     .order('updated_at', { ascending: false });
   fail(error);
-  return data.map((p) => ({
-    ...p,
-    slide_count: p.slides?.[0]?.count ?? 0,
-    session_count: p.sessions?.[0]?.count ?? 0,
-  }));
+  return data.map((p) => {
+    const slides = (p.slides || []).sort((a, b) => a.position - b.position);
+    const sessions = p.sessions || [];
+    return {
+      ...p,
+      slides,
+      slide_count: slides.length,
+      session_count: sessions.length,
+      live_count: sessions.filter((s) => s.status === 'live').length,
+      response_count: slides.reduce((n, s) => n + (s.responses?.[0]?.count ?? 0), 0),
+      participant_count: sessions.reduce((n, s) => n + (s.participants?.[0]?.count ?? 0), 0),
+    };
+  });
+}
+
+// Reinicia el contador: borra todas las sesiones de la presentación
+// (y con ellas, por cascada, sus participantes y respuestas).
+export async function resetResponses(presentationId) {
+  const { error } = await supa.from('sessions').delete().eq('presentation_id', presentationId);
+  fail(error);
 }
 
 export async function createPresentation(name) {

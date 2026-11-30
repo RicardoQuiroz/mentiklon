@@ -84,7 +84,21 @@ textarea.input { resize: vertical; }
 }
 .card h3 { margin: 0; font-size: 16px; }
 .card .meta { color: var(--muted); font-size: 13px; }
-.card .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.card .actions { display: flex; gap: 8px; margin-top: auto; padding-top: 8px; flex-wrap: wrap; }
+.card-qs { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.card-qs li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.35; }
+.card-qs .ic { flex: none; width: 22px; text-align: center; }
+.card-qs .q { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card-more { color: var(--muted); font-size: 12px; padding-left: 30px; }
+.card-stats {
+  display: flex; align-items: center; gap: 14px; margin-top: 4px;
+  padding: 10px 12px; border-radius: 10px; background: var(--soft-brand);
+}
+.card-stats .stat { display: flex; flex-direction: column; line-height: 1.1; }
+.card-stats .stat b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.card-stats .stat span { font-size: 11px; color: var(--muted); }
+.card-stats .reset { margin-left: auto; white-space: nowrap; }
+.card-stats .reset:disabled { opacity: .4; cursor: default; }
 
 /* Login */
 .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }

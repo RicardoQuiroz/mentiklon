@@ -22,7 +22,8 @@
   </div>
 
 <script type="module">
-import { listPresentations, createPresentation, deletePresentation, createSession, esc } from './js/supa.js';
+import { listPresentations, createPresentation, deletePresentation, createSession, resetResponses, esc } from './js/supa.js';
+import { TYPES } from './js/types.js';
 import { requireOwner, signOut } from './js/auth.js';
 import { initChrome } from './js/ui.js';
 
@@ -39,9 +40,21 @@ async function load() {
   for (const p of list) {
     const el = document.createElement('div');
     el.className = 'card';
+    const first = p.slides.slice(0, 3);
+    const more = p.slide_count - first.length;
+    const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
     el.innerHTML = `
       <h3>${esc(p.name)}</h3>
-      <div class="meta">${p.slide_count} slides · ${p.session_count} sesiones · ${fmt(p.updated_at)}</div>
+      <div class="meta">${plural(p.slide_count, 'slide', 'slides')} · ${fmt(p.updated_at)}</div>
+      ${first.length ? `<ol class="card-qs">
+        ${first.map((s) => `<li><span class="ic" title="${esc(TYPES[s.type]?.label || s.type)}">${TYPES[s.type]?.icon || '•'}</span><span class="q">${esc(s.config?.question || '(sin pregunta)')}</span></li>`).join('')}
+      </ol>${more > 0 ? `<div class="card-more">+ ${plural(more, 'slide más', 'slides más')}</div>` : ''}` : '<div class="card-more">Sin slides todavía</div>'}
+      <div class="card-stats">
+        <div class="stat"><b>${p.response_count}</b><span>${p.response_count === 1 ? 'respuesta' : 'respuestas'}</span></div>
+        <div class="stat"><b>${p.participant_count}</b><span>${p.participant_count === 1 ? 'participante' : 'participantes'}</span></div>
+        <div class="stat"><b>${p.session_count}</b><span>${p.session_count === 1 ? 'sesión' : 'sesiones'}</span></div>
+        <button class="btn small ghost reset" data-act="reset" title="Borrar todas las respuestas y sesiones de esta presentación" ${p.session_count ? '' : 'disabled'}>↺ Reiniciar</button>
+      </div>
       <div class="actions">
         <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
         <button class="btn small secondary" data-act="present">Presentar</button>
@@ -51,6 +64,12 @@ async function load() {
     el.querySelector('[data-act=present]').onclick = async () => {
       const ses = await createSession(p.id);
       location.href = `present.html?session=${ses.id}`;
+    };
+    el.querySelector('[data-act=reset]').onclick = async () => {
+      const live = p.live_count ? `\n\nOjo: tiene ${plural(p.live_count, 'sesión', 'sesiones')} en vivo, que se cerrará${p.live_count === 1 ? '' : 'n'}.` : '';
+      if (!confirm(`¿Reiniciar "${p.name}"?\n\nSe borrarán sus ${plural(p.response_count, 'respuesta', 'respuestas')}, ${plural(p.participant_count, 'participante', 'participantes')} y ${plural(p.session_count, 'sesión', 'sesiones')} del historial. Las slides no se tocan. No se puede deshacer.${live}`)) return;
+      await resetResponses(p.id);
+      load();
     };
     el.querySelector('[data-act=del]').onclick = async () => {
       if (!confirm(`¿Borrar "${p.name}" y todo su historial?`)) return;
