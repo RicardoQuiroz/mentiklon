@@ -4,7 +4,7 @@ import { TYPES, TYPE_GROUPS, VISUALIZATIONS, OPTION_MEDIA, newSlideConfig } from
 import {
   getPresentation, updatePresentation, addSlide, updateSlide, deleteSlide,
   createSession, uploadMedia, esc, qs,
-  resetResponses, getResponseStats, listPresentationNames, copySlides, moveSlides,
+  resetResponses, getResponseStats, listPresentationNames, copySlides, moveSlides, reorderSlides,
 } from './supa.js';
 import {
   applyTheme, renderSlide, sampleResults, themeOf, DEFAULT_THEME, THEME_PRESETS, FONTS,
@@ -133,6 +133,32 @@ function renderSlideList() {
       <div class="acts"><button class="mv" title="Copiar o mover a otra presentación">⇄</button><button class="del" title="Borrar">✕</button></div>`;
     el.querySelector('.t').textContent = s.config.question || '(sin título)';
     el.onclick = () => { current = i; typeOpen = false; render(); };
+    // Arrastrar y soltar para reordenar
+    el.draggable = true;
+    el.title = 'Arrastra para cambiar el orden';
+    el.ondragstart = (ev) => {
+      dragFrom = i;
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', String(i));
+      requestAnimationFrame(() => el.classList.add('dragging'));
+    };
+    el.ondragend = () => { dragFrom = null; clearDropMarks(); el.classList.remove('dragging'); };
+    el.ondragover = (ev) => {
+      if (dragFrom === null) return;
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = 'move';
+      const r = el.getBoundingClientRect();
+      const after = ev.clientY > r.top + r.height / 2;
+      clearDropMarks();
+      el.classList.add(after ? 'drop-after' : 'drop-before');
+    };
+    el.ondrop = (ev) => {
+      ev.preventDefault();
+      if (dragFrom === null) return;
+      const r = el.getBoundingClientRect();
+      const after = ev.clientY > r.top + r.height / 2;
+      moveSlideTo(dragFrom, after ? i + 1 : i);
+    };
     el.querySelector('.mv').onclick = (ev) => { ev.stopPropagation(); openMove([s.id]); };
     el.querySelector('.del').onclick = async (ev) => {
       ev.stopPropagation();
@@ -160,6 +186,56 @@ function renderSlideList() {
   };
   slideList.appendChild(add);
 }
+
+// ── Reordenar ──────────────────────────────────────────────────────
+let dragFrom = null;
+
+function clearDropMarks() {
+  slideList.querySelectorAll('.drop-before, .drop-after')
+    .forEach((x) => x.classList.remove('drop-before', 'drop-after'));
+}
+
+// Mueve el slide "from" para que quede antes del índice "to" (0…length)
+async function moveSlideTo(from, to) {
+  clearDropMarks();
+  if (to === from || to === from + 1) return;
+  const active = slides[current];
+  const [s] = slides.splice(from, 1);
+  slides.splice(to > from ? to - 1 : to, 0, s);
+  current = slides.indexOf(active);
+  render();
+  $('saveState').textContent = 'Guardando orden…';
+  try {
+    await reorderSlides(slides);
+    $('saveState').textContent = 'Orden guardado ✓';
+  } catch (e) {
+    $('saveState').textContent = '⚠ No se pudo guardar el orden';
+    console.error(e);
+  }
+}
+
+// Soltar en el espacio libre bajo las miniaturas → al final
+slideList.addEventListener('dragover', (e) => {
+  if (dragFrom === null || e.target.closest('.slide-thumb')) return;
+  e.preventDefault();
+  clearDropMarks();
+  slideList.querySelector('.slide-thumb:last-of-type')?.classList.add('drop-after');
+});
+slideList.addEventListener('drop', (e) => {
+  if (dragFrom === null || e.target.closest('.slide-thumb')) return;
+  e.preventDefault();
+  moveSlideTo(dragFrom, slides.length);
+});
+
+// Atajo de teclado: Alt + ↑ / ↓ mueve el slide seleccionado
+document.addEventListener('keydown', (e) => {
+  if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+  e.preventDefault();
+  const to = e.key === 'ArrowUp' ? current - 1 : current + 2;
+  if (to < 0 || to > slides.length) return;
+  moveSlideTo(current, to);
+});
 
 // ── Vista previa en vivo ───────────────────────────────────────────
 function schedulePreview() {

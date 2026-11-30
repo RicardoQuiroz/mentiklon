@@ -97,7 +97,7 @@
 <script type="module">
 import {
   listPresentations, createPresentation, deletePresentation, createSession, resetResponses,
-  setPinned, setTags, cleanTag, updateEmbed, esc,
+  setPinned, setTags, cleanTag, updateEmbed, setCardColor, esc,
 } from './js/supa.js';
 import { TYPES } from './js/types.js';
 import { requireOwner, signOut } from './js/auth.js';
@@ -341,16 +341,76 @@ function questionLi(s, i, q, isHit) {
     + `<span class="q"><span class="qt"><span class="n">${i + 1}.</span> ${mark(s.config?.question || '(sin pregunta)', q)}</span>${extra}</span></li>`;
 }
 
+// ── Color de fondo de la tarjeta ─────────────────────────────────
+const CARD_COLORS = [
+  ['#ef4444', 'Rojo'], ['#f97316', 'Naranja'], ['#eab308', 'Amarillo'], ['#22c55e', 'Verde'],
+  ['#14b8a6', 'Turquesa'], ['#0ea5e9', 'Celeste'], ['#3b82f6', 'Azul'], ['#8b5cf6', 'Violeta'],
+  ['#ec4899', 'Rosa'], ['#a16207', 'Marrón'], ['#64748b', 'Gris'],
+];
+
+function closeColorPops() {
+  document.querySelectorAll('.color-pop').forEach((x) => x.remove());
+  document.querySelectorAll('.card .paint[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+}
+
+function paintCard(el, color) {
+  if (color) { el.dataset.color = color; el.style.setProperty('--card-c', color); }
+  else { delete el.dataset.color; el.style.removeProperty('--card-c'); }
+}
+
+function toggleColorPop(el, p, btn) {
+  const open = el.querySelector('.color-pop');
+  closeColorPops();
+  if (open) return;
+  btn.setAttribute('aria-expanded', 'true');
+  const pop = document.createElement('div');
+  pop.className = 'color-pop';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'Color de la tarjeta');
+  const cur = (p.card_color || '').toLowerCase();
+  const custom = cur && !CARD_COLORS.some(([c]) => c === cur);
+  pop.innerHTML = `<button class="sw none" data-c="" title="Sin color" aria-pressed="${!cur}"></button>`
+    + CARD_COLORS.map(([c, n]) => `<button class="sw" data-c="${c}" style="--sw:${c}" title="${n}" aria-pressed="${c === cur}"></button>`).join('')
+    + `<label class="custom"><input type="color" value="${cur || '#5769e7'}"> Otro color${custom ? ' ✓' : ''}</label>`;
+  const save = async (color) => {
+    const prev = p.card_color || null;
+    p.card_color = color || null;
+    paintCard(el, p.card_color);
+    pop.querySelectorAll('.sw').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.c === (color || ''))));
+    try {
+      await setCardColor(p.id, p.card_color);
+    } catch (e) {
+      p.card_color = prev;
+      paintCard(el, prev);
+      alert('No se pudo guardar el color: ' + e.message);
+    }
+  };
+  pop.querySelectorAll('.sw').forEach((b) => { b.onclick = () => { save(b.dataset.c); closeColorPops(); }; });
+  const picker = pop.querySelector('input');
+  picker.oninput = () => paintCard(el, picker.value);      // vista previa mientras eliges
+  picker.onchange = () => save(picker.value.toLowerCase());
+  pop.onclick = (e) => e.stopPropagation();
+  el.appendChild(pop);
+  pop.querySelector('[aria-pressed="true"]')?.focus();
+}
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.color-pop, .card .paint')) closeColorPops();
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeColorPops(); });
+
 function card(p, hits, q, tagQ) {
   const el = document.createElement('div');
   el.className = 'card' + (p.pinned ? ' pinned' : '');
   el.dataset.id = p.id;
+  if (p.card_color) { el.dataset.color = p.card_color; el.style.setProperty('--card-c', p.card_color); }
   // Las 3 primeras slides y, al buscar, además las que coinciden
   const shown = new Set([0, 1, 2].filter((i) => i < p.slides.length));
   hits.forEach((i) => shown.add(i));
   const idx = [...shown].sort((a, b) => a - b);
   const more = p.slide_count - idx.length;
   el.innerHTML = `
+    <button class="paint" data-act="paint" aria-expanded="false" title="Color de la tarjeta">🎨</button>
     <button class="pin" data-act="pin" aria-pressed="${p.pinned}" title="${p.pinned ? 'Desfijar' : 'Fijar arriba'}">📌</button>
     <h3>${mark(p.name, q)}</h3>
     <div class="meta">${plural(p.slide_count, 'slide', 'slides')} · ${fmt(p.updated_at)}</div>
@@ -372,6 +432,7 @@ function card(p, hits, q, tagQ) {
     </div>`;
   el.querySelector('.meta').after(tagsRow(p, tagQ));
   el.querySelector('[data-act=embed]').onclick = () => openEmbed(p);
+  el.querySelector('[data-act=paint]').onclick = (ev) => toggleColorPop(el, p, ev.currentTarget);
   el.querySelector('[data-act=pin]').onclick = async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true;

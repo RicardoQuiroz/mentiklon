@@ -89,6 +89,22 @@ export async function deleteSlide(id) {
   fail((await supa.from('slides').delete().eq('id', id)).error);
 }
 
+// Guarda el nuevo orden (posición = índice en la lista); solo toca los que cambian
+export async function reorderSlides(list) {
+  const changed = list.map((s, i) => [s, i]).filter(([s, i]) => s.position !== i);
+  const results = await Promise.all(changed.map(([s, i]) =>
+    supa.from('slides').update({ position: i }).eq('id', s.id)));
+  results.forEach((r) => fail(r.error));
+  changed.forEach(([s, i]) => { s.position = i; });
+  return changed.length;
+}
+
+// Color de fondo de la tarjeta en el panel (no cambia la fecha de modificación)
+export async function setCardColor(id, color) {
+  const { error } = await supa.from('presentations').update({ card_color: color || null }).eq('id', id);
+  fail(error);
+}
+
 // Lista ligera de presentaciones (para elegir destino al copiar/mover)
 export async function listPresentationNames() {
   const { data, error } = await supa.from('presentations').select('id, name').order('name');

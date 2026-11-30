@@ -13,6 +13,7 @@ La carpeta `docs/` contiene la versión estática de la app: no necesita servido
 5b. En otra **nueva query**, ejecuta `supabase/03_dueno_y_diseno.sql`. Activa el acceso solo para el dueño, el diseño por presentación y el almacenamiento de imágenes/audio/video (bucket `mentiklon-media`, máx. 20 MB por archivo).
 5b2. En otra **nueva query**, ejecuta `supabase/04_fijar.sql`. Añade la columna `pinned` para fijar presentaciones con la chincheta 📌.
 5b3. En otra **nueva query**, ejecuta `supabase/05_etiquetas_e_incrustar.sql`. Añade las etiquetas por presentación y la incrustación en un LMS (botón **</> Incrustar** de cada tarjeta, que genera el código `<iframe>` para Moodle).
+5b4. En otra **nueva query**, ejecuta `supabase/06_color_tarjeta.sql`. Añade el color de fondo de cada tarjeta del panel (botón 🎨).
 5c. Crea tu cuenta de dueño: **Authentication → Users → Add user → Create new user** (correo + contraseña, marca *Auto Confirm User*). La **primera** cuenta que inicie sesión en `login.html` queda registrada como dueña; ninguna otra podrá entrar después. Para cambiar de dueño: `DELETE FROM mentiklon.owners;` y vuelve a iniciar sesión con la cuenta nueva.
 6. Comprueba en **Table Editor** (eligiendo el esquema `mentiklon`) que existen las tablas `presentations`, `slides`, `sessions`, `participants` y `responses` con datos.
 

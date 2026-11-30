@@ -31,6 +31,14 @@ export function initChrome({ onSignOut } = {}) {
   });
   const bar = document.querySelector('.topbar');
   if (!bar) return;
+  const logo = bar.querySelector('.logo');
+  // (no en el editor, donde ese espacio es para el nombre de la presentación)
+  if (logo && !bar.querySelector('.tagline, #presName')) {
+    const tag = document.createElement('span');
+    tag.className = 'tagline';
+    tag.textContent = 'una herramienta para encuestas en tiempo real en línea';
+    logo.after(tag);
+  }
   const btn = document.createElement('button');
   btn.className = 'btn ghost icon-btn';
   const paint = () => {
