@@ -7,7 +7,9 @@ if (SUPABASE_URL.includes('TU-PROYECTO')) {
   alert('Configura docs/js/config.js con la URL y la clave anon de tu proyecto de Supabase');
 }
 
-export const supa = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+// Las tablas viven en el esquema "mentiklon" (ver supabase/01_schema.sql)
+export const SCHEMA = 'mentiklon';
+export const supa = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { db: { schema: SCHEMA } });
 
 const fail = (error) => { if (error) throw new Error(error.message); };
 
@@ -197,13 +199,13 @@ export async function getAllSessionData(sessionId) {
 export function watchSession(sessionId, { onResponse, onSession, onParticipants }) {
   const channel = supa.channel(`session-${sessionId}`)
     .on('postgres_changes',
-      { event: '*', schema: 'public', table: 'responses', filter: `session_id=eq.${sessionId}` },
+      { event: '*', schema: SCHEMA, table: 'responses', filter: `session_id=eq.${sessionId}` },
       () => onResponse?.())
     .on('postgres_changes',
-      { event: 'UPDATE', schema: 'public', table: 'sessions', filter: `id=eq.${sessionId}` },
+      { event: 'UPDATE', schema: SCHEMA, table: 'sessions', filter: `id=eq.${sessionId}` },
       (p) => onSession?.(p.new))
     .on('postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'participants', filter: `session_id=eq.${sessionId}` },
+      { event: 'INSERT', schema: SCHEMA, table: 'participants', filter: `session_id=eq.${sessionId}` },
       () => onParticipants?.())
     .subscribe();
   return () => supa.removeChannel(channel);

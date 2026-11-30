@@ -8,8 +8,9 @@ La carpeta `docs/` contiene la versión estática de la app: no necesita servido
 2. Pulsa **New project**. Elige tu organización, ponle nombre (ej. `mentiklon`), define una contraseña de base de datos (guárdala, aunque esta app no la necesita) y elige la región más cercana. Pulsa **Create new project** y espera 1-2 minutos a que se aprovisione.
 3. En el menú lateral abre **SQL Editor** → **New query**.
 4. Abre el archivo `supabase/01_schema.sql` de este proyecto, copia TODO su contenido, pégalo en el editor y pulsa **Run** (o Ctrl+Enter). Debe terminar en "Success. No rows returned". Esto crea las 5 tablas, las políticas de seguridad y activa el tiempo real.
+4b. Las tablas se crean en un esquema propio llamado `mentiklon` (así la app puede compartir proyecto con otras sin mezclar tablas). Ve a **Integrations → Data API → Settings → Exposed schemas**, marca `mentiklon` y pulsa **Save**. Sin este paso la app da error "schema must be one of…".
 5. En una **nueva query**, pega el contenido de `supabase/02_seed.sql` y pulsa **Run**. Esto crea la presentación "Demo Mentiklon" con 8 slides y una sesión finalizada con 3 participantes y 18 respuestas, para que puedas verificar el historial de inmediato.
-6. Comprueba en **Table Editor** que existen las tablas `presentations`, `slides`, `sessions`, `participants` y `responses` con datos.
+6. Comprueba en **Table Editor** (eligiendo el esquema `mentiklon`) que existen las tablas `presentations`, `slides`, `sessions`, `participants` y `responses` con datos.
 
 ## Parte 2 — Conectar el frontend
 

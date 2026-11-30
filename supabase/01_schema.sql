@@ -3,6 +3,12 @@
 -- Pega este script completo en: SQL Editor → New query → Run
 -- ════════════════════════════════════════════════════════════════
 
+-- Todas las tablas viven en un esquema propio "mentiklon" para poder
+-- compartir el proyecto de Supabase con otras apps sin mezclar tablas.
+-- ⚠ Después de ejecutarlo: Settings → Data API → Exposed schemas → añadir "mentiklon".
+CREATE SCHEMA IF NOT EXISTS mentiklon;
+SET search_path TO mentiklon;
+
 -- ── Tablas ────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS presentations (
   id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -61,9 +67,10 @@ CREATE INDEX IF NOT EXISTS idx_responses_session_slide ON responses(session_id, 
 -- acceso total con la clave "anon" (la que va en el frontend).
 -- ⚠ Para producción deberías restringir escrituras con auth.
 -- Permisos explícitos para la API (los proyectos nuevos ya no los dan por defecto)
-GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT USAGE ON SCHEMA mentiklon TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE
   ON presentations, slides, sessions, participants, responses TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA mentiklon TO anon, authenticated;
 
 ALTER TABLE presentations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE slides        ENABLE ROW LEVEL SECURITY;
@@ -92,8 +99,8 @@ DECLARE t TEXT;
 BEGIN
   FOREACH t IN ARRAY ARRAY['sessions', 'participants', 'responses'] LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_publication_tables
-                   WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN
-      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+                   WHERE pubname = 'supabase_realtime' AND schemaname = 'mentiklon' AND tablename = t) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE mentiklon.%I', t);
     END IF;
   END LOOP;
 END $$;

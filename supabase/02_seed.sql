@@ -5,6 +5,8 @@
 -- 3 participantes y respuestas, para que el historial muestre datos.
 -- ════════════════════════════════════════════════════════════════
 
+SET search_path TO mentiklon;
+
 DO $$
 DECLARE
   v_pres    BIGINT;
