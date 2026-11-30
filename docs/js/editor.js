@@ -4,6 +4,7 @@ import { TYPES, TYPE_GROUPS, VISUALIZATIONS, OPTION_MEDIA, newSlideConfig } from
 import {
   getPresentation, updatePresentation, addSlide, updateSlide, deleteSlide,
   createSession, uploadMedia, esc, qs,
+  resetResponses, getResponseStats, listPresentationNames, copySlides, moveSlides,
 } from './supa.js';
 import {
   applyTheme, renderSlide, sampleResults, themeOf, DEFAULT_THEME, THEME_PRESETS, FONTS,
@@ -24,6 +25,7 @@ let themeTimer = null;
 let previewTimer = null;
 let tab = 'content';        // content | design
 let typeOpen = false;       // selector de tipo desplegado
+let stats = null;           // respuestas/sesiones de la presentación
 
 const $ = (id) => document.getElementById(id);
 const slideList = $('slideList');
@@ -37,7 +39,38 @@ async function load() {
   $('presName').value = pres.name;
   $('historyLink').href = `history.html?id=${presId}`;
   render();
+  loadStats();
 }
+
+// ── Reiniciar respuestas ──────────────────────────────────────────
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+async function loadStats() {
+  try {
+    stats = await getResponseStats(presId);
+  } catch (e) { console.error(e); return; }
+  const b = $('resetBtn');
+  b.disabled = !stats.session_count;
+  b.innerHTML = `↺ Reiniciar${stats.response_count ? ` <span class="cnt">(${stats.response_count})</span>` : ''}`;
+  b.title = stats.session_count
+    ? `Borrar ${plural(stats.response_count, 'respuesta', 'respuestas')} y ${plural(stats.session_count, 'sesión', 'sesiones')} del historial`
+    : 'Todavía no hay respuestas que borrar';
+  renderSlideList();
+}
+
+$('resetBtn').onclick = async () => {
+  await loadStats();
+  if (!stats?.session_count) return;
+  const live = stats.live_count ? `\n\nOjo: tiene ${plural(stats.live_count, 'sesión', 'sesiones')} en vivo, que se cerrará${stats.live_count === 1 ? '' : 'n'}.` : '';
+  if (!confirm(`¿Reiniciar "${pres.name}"?\n\nSe borrarán sus ${plural(stats.response_count, 'respuesta', 'respuestas')}, ${plural(stats.participant_count, 'participante', 'participantes')} y ${plural(stats.session_count, 'sesión', 'sesiones')} del historial. Las slides no se tocan. No se puede deshacer.${live}`)) return;
+  try {
+    await resetResponses(presId);
+    $('saveState').textContent = 'Respuestas borradas ✓';
+  } catch (e) { alert('No se pudo reiniciar: ' + e.message); }
+  loadStats();
+};
+// Al volver de presentar en otra pestaña, actualizar el contador
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pres) loadStats(); });
 
 // ── Guardado (con debounce) ─────────────────────────────────────────
 const pendingSaves = new Set();
@@ -94,13 +127,16 @@ function renderSlideList() {
     const t = TYPES[s.type];
     const el = document.createElement('div');
     el.className = 'slide-thumb' + (i === current ? ' active' : '');
+    const nResp = stats?.perSlide[s.id] || 0;
     el.innerHTML = `<div class="n">${i + 1} · ${t.icon} ${t.label}${s.config.media ? ' · 🖼' : ''}</div>
-      <div class="t"></div><button class="del" title="Borrar">✕</button>`;
+      <div class="t"></div>${nResp ? `<div class="resp">💬 ${plural(nResp, 'respuesta', 'respuestas')}</div>` : ''}
+      <div class="acts"><button class="mv" title="Copiar o mover a otra presentación">⇄</button><button class="del" title="Borrar">✕</button></div>`;
     el.querySelector('.t').textContent = s.config.question || '(sin título)';
     el.onclick = () => { current = i; typeOpen = false; render(); };
+    el.querySelector('.mv').onclick = (ev) => { ev.stopPropagation(); openMove([s.id]); };
     el.querySelector('.del').onclick = async (ev) => {
       ev.stopPropagation();
-      if (!confirm('¿Borrar este slide?')) return;
+      if (!confirm(nResp ? `¿Borrar este slide y sus ${plural(nResp, 'respuesta', 'respuestas')}?` : '¿Borrar este slide?')) return;
       pendingSaves.delete(s);
       await deleteSlide(s.id);
       slides.splice(i, 1);
@@ -515,6 +551,116 @@ function addList(label, arr, { radioIndex, onRadio, mediaKey } = {}) {
 }
 
 function render() { renderSlideList(); renderPreview(); renderConfig(); }
+
+// ── Copiar / mover slides a otra presentación ─────────────────────
+let moveMode = 'copy';
+let moveSel = new Set();
+let targets = [];
+
+async function openMove(ids) {
+  moveSel = new Set(ids);
+  $('moveErr').hidden = true;
+  try {
+    targets = await listPresentationNames();
+  } catch (e) { alert('No se pudo cargar la lista de presentaciones: ' + e.message); return; }
+  drawMove();
+  $('moveDlg').showModal();
+}
+
+function drawMove() {
+  document.querySelectorAll('#moveMode button').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.mode === moveMode)));
+
+  // Destino: al copiar se permite la misma presentación (duplicar)
+  const sel = $('moveTarget');
+  const prev = sel.value;
+  sel.innerHTML = '<option value="" disabled selected>— Elige una presentación —</option>' + targets
+    .filter((p) => moveMode === 'copy' || p.id !== pres.id)
+    .map((p) => `<option value="${p.id}">${esc(p.name)}${p.id === pres.id ? ' (esta misma: duplicar)' : ''}</option>`)
+    .join('');
+  if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+
+  $('moveList').innerHTML = slides.map((s, i) => {
+    const t = TYPES[s.type];
+    const n = stats?.perSlide[s.id] || 0;
+    return `<label><input type="checkbox" value="${s.id}" ${moveSel.has(s.id) ? 'checked' : ''}>
+      <span class="meta">${i + 1}</span><span>${t.icon}</span>
+      <span class="q">${esc(s.config.question || t.label)}</span>
+      ${n ? `<span class="meta">💬 ${n}</span>` : ''}</label>`;
+  }).join('');
+  $('moveList').querySelectorAll('input').forEach((c) => {
+    c.onchange = () => { c.checked ? moveSel.add(+c.value) : moveSel.delete(+c.value); drawMoveFoot(); };
+  });
+  drawMoveFoot();
+}
+
+function drawMoveFoot() {
+  const chosen = slides.filter((s) => moveSel.has(s.id));
+  const resp = chosen.reduce((n, s) => n + (stats?.perSlide[s.id] || 0), 0);
+  $('moveCount').textContent = `(${chosen.length} de ${slides.length})`;
+  const go = $('moveGo');
+  go.disabled = !chosen.length || !$('moveTarget').value;
+  go.textContent = `${moveMode === 'copy' ? 'Copiar' : 'Mover'}${chosen.length ? ` ${plural(chosen.length, 'slide', 'slides')}` : ''}`;
+  if (moveMode === 'move' && !targets.some((p) => p.id !== pres.id)) {
+    $('moveNote').textContent = 'No tienes otra presentación a la que mover slides. Crea una primero en el panel.';
+  } else {
+    $('moveNote').textContent = moveMode === 'copy'
+      ? 'Se añaden al final de la presentación de destino, con su contenido, opciones e imágenes. Las respuestas no se copian.'
+      : `Se añaden al final de la presentación de destino y se quitan de esta.${resp ? ` ${resp === 1 ? 'Su respuesta' : `Sus ${resp} respuestas`} se borrará${resp === 1 ? '' : 'n'} del historial de esta presentación.` : ''}`;
+  }
+}
+
+document.querySelectorAll('#moveMode button').forEach((b) => {
+  b.onclick = () => { moveMode = b.dataset.mode; drawMove(); };
+});
+$('moveTarget').onchange = drawMoveFoot;
+$('moveAll').onclick = () => { moveSel = new Set(slides.map((s) => s.id)); drawMove(); };
+$('moveNone').onclick = () => { moveSel.clear(); drawMove(); };
+$('moveCancel').onclick = () => $('moveDlg').close();
+$('moveDlg').addEventListener('click', (e) => { if (e.target === $('moveDlg')) $('moveDlg').close(); });
+
+$('moveGo').onclick = async () => {
+  const chosen = slides.filter((s) => moveSel.has(s.id));
+  const targetId = +$('moveTarget').value;
+  const target = targets.find((p) => p.id === targetId);
+  if (!chosen.length || !target) return;
+  const resp = chosen.reduce((n, s) => n + (stats?.perSlide[s.id] || 0), 0);
+  if (moveMode === 'move' && resp
+    && !confirm(`${resp === 1 ? 'La respuesta' : `Las ${resp} respuestas`} de ${chosen.length === 1 ? 'este slide' : 'estos slides'} se borrará${resp === 1 ? '' : 'n'} del historial de "${pres.name}". ¿Mover igualmente?`)) return;
+  const go = $('moveGo');
+  go.disabled = true;
+  $('moveErr').hidden = true;
+  try {
+    clearTimeout(saveTimer);
+    await saveCurrent(); // guardar lo último que se haya escrito antes de copiar
+    if (moveMode === 'copy') {
+      const created = await copySlides(chosen, targetId);
+      if (targetId === pres.id) {
+        slides.push(...created);
+        current = slides.length - created.length;
+      }
+    } else {
+      const ids = new Set(chosen.map((s) => s.id));
+      await moveSlides(chosen, targetId);
+      slides = slides.filter((s) => !ids.has(s.id));
+      pres.slides = slides;
+      current = Math.max(0, Math.min(current, slides.length - 1));
+      typeOpen = false;
+    }
+    $('moveDlg').close();
+    const n = plural(chosen.length, 'slide', 'slides');
+    const pl = chosen.length === 1 ? '' : 's';
+    $('saveState').innerHTML = targetId === pres.id
+      ? `${n} duplicado${pl} ✓`
+      : `${n} ${moveMode === 'copy' ? 'copiado' : 'movido'}${pl} a <a href="edit.html?id=${targetId}">${esc(target.name)}</a> ✓`;
+    render();
+    loadStats();
+  } catch (e) {
+    $('moveErr').textContent = 'No se pudo completar: ' + e.message;
+    $('moveErr').hidden = false;
+    go.disabled = false;
+  }
+};
 
 window.addEventListener('resize', schedulePreview);
 load();

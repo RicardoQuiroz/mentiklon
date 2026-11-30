@@ -17,6 +17,7 @@
     <div class="spacer"></div>
     <span id="saveState" style="color:var(--muted);font-size:13px"></span>
     <a class="btn ghost" id="historyLink" href="#">Historial</a>
+    <button class="btn ghost" id="resetBtn" title="Borrar todas las respuestas y sesiones de esta presentación" disabled>↺ Reiniciar</button>
     <button class="btn" id="presentBtn">▶ Presentar</button>
   </div>
 
@@ -34,6 +35,35 @@
 
     <aside class="config-panel" id="configPanel"></aside>
   </div>
+
+  <dialog class="modal" id="moveDlg">
+    <form method="dialog" class="modal-head">
+      <h3>Copiar o mover slides</h3>
+      <button class="btn ghost small" aria-label="Cerrar">✕</button>
+    </form>
+    <div class="move-body">
+      <div class="seg" id="moveMode" role="group" aria-label="Acción">
+        <button type="button" data-mode="copy" aria-pressed="true">⧉ Copiar</button>
+        <button type="button" data-mode="move" aria-pressed="false">➜ Mover</button>
+      </div>
+      <div class="field">
+        <label for="moveTarget">Presentación de destino</label>
+        <select class="input" id="moveTarget"></select>
+      </div>
+      <div class="field">
+        <label>Slides <small class="muted" id="moveCount"></small>
+          <button type="button" class="link-btn" id="moveAll">Todos</button> ·
+          <button type="button" class="link-btn" id="moveNone">Ninguno</button></label>
+        <div class="move-list" id="moveList"></div>
+      </div>
+      <p class="help" id="moveNote"></p>
+      <p class="help err" id="moveErr" hidden></p>
+      <div class="modal-actions">
+        <button class="btn" id="moveGo">Copiar</button>
+        <button class="btn ghost" id="moveCancel" type="button">Cancelar</button>
+      </div>
+    </div>
+  </dialog>
 
   <script type="module" src="js/editor.js"></script>
 </body>

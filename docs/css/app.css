@@ -584,3 +584,38 @@ input[type=range] { width: 100%; }
 .help summary { cursor: pointer; color: var(--brand); font-weight: 600; }
 .help ol { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .dot-on { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-left: 4px; vertical-align: middle; }
+
+/* ── Editor: acciones de la miniatura y copiar/mover slides ───────── */
+.slide-thumb .acts {
+  position: absolute; top: 4px; right: 4px; display: none; gap: 2px;
+}
+.slide-thumb:hover .acts, .slide-thumb:focus-within .acts { display: flex; }
+.slide-thumb .acts button {
+  border: 0; background: var(--panel); color: var(--muted); font-size: 13px;
+  width: 24px; height: 24px; border-radius: 6px; cursor: pointer; padding: 0;
+}
+.slide-thumb .acts button:hover { color: var(--ink); background: var(--btn2); }
+.slide-thumb .acts .del { position: static; display: block; }
+.slide-thumb .resp { color: var(--muted); font-size: 11px; }
+#resetBtn .cnt { font-size: 12px; opacity: .75; }
+.move-body { display: flex; flex-direction: column; gap: 14px; }
+.move-body .field label { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.move-list {
+  max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px;
+  padding: 4px; display: flex; flex-direction: column;
+}
+.move-list label {
+  display: flex !important; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px;
+  cursor: pointer; font-size: 14px; font-weight: 400 !important;
+}
+.move-list label:hover { background: var(--btn2); }
+.move-list input { width: 16px; height: 16px; accent-color: var(--brand); flex: none; }
+.move-list .q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-list .meta { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.link-btn {
+  border: 0; background: none; color: var(--brand); font-size: 12px; font-weight: 600;
+  cursor: pointer; padding: 0;
+}
+.help.err { color: var(--accent); }
+#saveState { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
+#resetBtn { white-space: nowrap; }

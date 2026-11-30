@@ -89,6 +89,56 @@ export async function deleteSlide(id) {
   fail((await supa.from('slides').delete().eq('id', id)).error);
 }
 
+// Lista ligera de presentaciones (para elegir destino al copiar/mover)
+export async function listPresentationNames() {
+  const { data, error } = await supa.from('presentations').select('id, name').order('name');
+  fail(error);
+  return data;
+}
+
+// Copia slides (tipo + configuración) al final de otra presentación.
+// No copia respuestas. Devuelve los slides creados.
+export async function copySlides(list, targetId) {
+  const { data: last, error: e1 } = await supa.from('slides').select('position')
+    .eq('presentation_id', targetId).order('position', { ascending: false }).limit(1);
+  fail(e1);
+  let pos = (last[0]?.position ?? -1) + 1;
+  const rows = list.map((s) => ({
+    presentation_id: targetId, type: s.type,
+    config: structuredClone(s.config), position: pos++,
+  }));
+  const { data, error } = await supa.from('slides').insert(rows).select();
+  fail(error);
+  await updatePresentation(targetId, {});
+  return data.sort((a, b) => a.position - b.position);
+}
+
+// Mueve slides: los copia al destino y los borra del origen
+// (sus respuestas, que pertenecen a sesiones del origen, se borran).
+export async function moveSlides(list, targetId) {
+  const created = await copySlides(list, targetId);
+  const { error } = await supa.from('slides').delete().in('id', list.map((s) => s.id));
+  fail(error);
+  return created;
+}
+
+// Estadísticas de respuestas de una presentación (para el botón Reiniciar)
+export async function getResponseStats(presentationId) {
+  const [ses, sl] = await Promise.all([
+    supa.from('sessions').select('id, status, participants(count)').eq('presentation_id', presentationId),
+    supa.from('slides').select('id, responses(count)').eq('presentation_id', presentationId),
+  ]);
+  fail(ses.error); fail(sl.error);
+  const perSlide = Object.fromEntries(sl.data.map((s) => [s.id, s.responses?.[0]?.count ?? 0]));
+  return {
+    session_count: ses.data.length,
+    live_count: ses.data.filter((s) => s.status === 'live').length,
+    participant_count: ses.data.reduce((n, s) => n + (s.participants?.[0]?.count ?? 0), 0),
+    response_count: Object.values(perSlide).reduce((a, b) => a + b, 0),
+    perSlide,
+  };
+}
+
 // ── Sesiones ───────────────────────────────────────────────────────
 export async function createSession(presentationId) {
   for (let i = 0; i < 20; i++) {
