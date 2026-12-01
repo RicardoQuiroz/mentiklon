@@ -670,3 +670,31 @@ input[type=range] { width: 100%; }
   border-top: 1px solid var(--border); padding-top: 8px; margin-top: 2px; cursor: pointer;
 }
 .color-pop .custom input { width: 32px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; }
+
+/* ── Filtro por varias etiquetas ──────────────────────────────────── */
+.tag-bar .seg.small { padding: 2px; margin-left: 4px; }
+.tag-bar .seg.small button { font-size: 12px; padding: 4px 8px; }
+.tag-bar .link-btn { margin-left: 4px; }
+
+/* ── Vista en filas ───────────────────────────────────────────────── */
+.cards.rows { display: flex; flex-direction: column; gap: 6px; }
+.row-item {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--panel); border-radius: 10px; box-shadow: var(--shadow);
+  padding: 10px 14px; border-left: 4px solid transparent;
+}
+.row-item[data-color] { border-left-color: var(--card-c); background: color-mix(in srgb, var(--card-c) 10%, var(--panel)); }
+:root[data-theme="dark"] .row-item[data-color] { background: color-mix(in srgb, var(--card-c) 18%, var(--panel)); }
+.row-item.pinned { box-shadow: var(--shadow), inset 0 0 0 1px var(--brand); }
+.row-name {
+  flex: 1 1 260px; min-width: 0; font-weight: 700; color: var(--ink); text-decoration: none;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.row-name:hover { color: var(--brand); text-decoration: underline; }
+.row-pin { margin-right: 6px; font-size: 13px; }
+.row-item .card-tags { flex: 0 1 auto; justify-content: flex-end; margin: 0; }
+
+/* Copia recién duplicada */
+@keyframes flashIn { from { box-shadow: 0 0 0 4px var(--brand); } to { box-shadow: var(--shadow); } }
+.flash { animation: flashIn 1.6s ease-out; }
+@media (prefers-reduced-motion: reduce) { .flash { animation: none; outline: 2px solid var(--brand); } }

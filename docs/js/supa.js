@@ -68,6 +68,26 @@ export async function updatePresentation(id, fields) {
     .update({ ...fields, updated_at: new Date().toISOString() }).eq('id', id)).error);
 }
 
+// Duplica una presentación completa: diseño, etiquetas, color y slides
+// (sin respuestas ni historial; la incrustación empieza desactivada).
+export async function duplicatePresentation(id) {
+  const src = await getPresentation(id);
+  const { data: copy, error } = await supa.from('presentations').insert({
+    name: `${src.name} (copia)`.slice(0, 200),
+    theme: src.theme, tags: src.tags || [], card_color: src.card_color || null,
+  }).select().single();
+  fail(error);
+  if (src.slides.length) {
+    try {
+      await copySlides(src.slides, copy.id);
+    } catch (e) {
+      await deletePresentation(copy.id); // no dejar una copia a medias
+      throw e;
+    }
+  }
+  return copy;
+}
+
 export async function deletePresentation(id) {
   fail((await supa.from('presentations').delete().eq('id', id)).error);
 }

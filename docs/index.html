@@ -39,6 +39,10 @@
             <option value="slides">Más slides</option>
           </select>
         </label>
+        <div class="seg" role="group" aria-label="Vista" id="view">
+          <button type="button" data-view="cards" aria-pressed="true" title="Ver como tarjetas">▦ Tarjetas</button>
+          <button type="button" data-view="rows" aria-pressed="false" title="Ver como filas: solo nombre y etiquetas">☰ Filas</button>
+        </div>
       </div>
     </div>
     <div class="tag-bar" id="tagBar" hidden></div>
@@ -96,7 +100,7 @@
 
 <script type="module">
 import {
-  listPresentations, createPresentation, deletePresentation, createSession, resetResponses,
+  listPresentations, createPresentation, deletePresentation, createSession, duplicatePresentation,
   setPinned, setTags, cleanTag, updateEmbed, setCardColor, esc,
 } from './js/supa.js';
 import { TYPES } from './js/types.js';
@@ -114,6 +118,7 @@ const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
 const norm = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 let all = [];
+let justCreated = null;   // id de la copia recién duplicada, para resaltarla
 
 // Todo el texto de una slide (pregunta, opciones, afirmaciones, campos…), sin URLs de medios
 function slideTexts(config) {
@@ -178,6 +183,22 @@ function setMode(m) {
   $('q').placeholder = m === 'tags' ? 'Buscar por etiqueta…' : 'Buscar en títulos, etiquetas, preguntas y opciones…';
 }
 
+// Etiquetas elegidas en la barra para filtrar (se pueden combinar)
+const selTags = new Set(JSON.parse(localStorage.getItem('menti_sel_tags') || '[]'));
+let tagMatch = localStorage.getItem('menti_tag_match') === 'any' ? 'any' : 'all';
+function saveTagFilter() {
+  localStorage.setItem('menti_sel_tags', JSON.stringify([...selTags]));
+  localStorage.setItem('menti_tag_match', tagMatch);
+}
+
+let view = localStorage.getItem('menti_view') === 'rows' ? 'rows' : 'cards';
+function setView(v) {
+  view = v;
+  localStorage.setItem('menti_view', v);
+  $('view').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === v)));
+  cards.classList.toggle('rows', v === 'rows');
+}
+
 function renderTagBar(activeQ) {
   const counts = new Map();
   for (const p of all) for (const t of p.tags) {
@@ -188,20 +209,34 @@ function renderTagBar(activeQ) {
   }
   const tags = [...counts.values()].sort((a, b) => b.n - a.n || a.t.localeCompare(b.t, 'es'));
   $('allTags').innerHTML = tags.map((e) => `<option value="${esc(e.t)}"></option>`).join('');
+  // Olvidar etiquetas elegidas que ya no existen
+  for (const k of [...selTags]) if (!tags.some((e) => norm(e.t) === k)) selTags.delete(k);
   $('tagBar').hidden = !tags.length;
-  $('tagBar').innerHTML = '<span class="lbl">Etiquetas:</span>' + tags.map((e) => {
-    const on = mode === 'tags' && activeQ && norm(e.t) === activeQ;
-    return `<button type="button" class="tag${on ? ' on' : ''}" style="${tagStyle(e.t)}" data-tag="${esc(e.t)}" aria-pressed="${on}">${esc(e.t)} <span class="c">${e.n}</span></button>`;
-  }).join('');
-  $('tagBar').querySelectorAll('[data-tag]').forEach((b) => {
-    b.onclick = () => filterByTag(b.dataset.tag, b.getAttribute('aria-pressed') === 'true');
+  const n = selTags.size;
+  $('tagBar').innerHTML = '<span class="lbl">Filtrar por etiquetas:</span>' + tags.map((e) => {
+    const on = selTags.has(norm(e.t));
+    return `<button type="button" class="tag${on ? ' on' : ''}" style="${tagStyle(e.t)}" data-tag="${esc(e.t)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(e.t)} <span class="c">${e.n}</span></button>`;
+  }).join('')
+    + (n > 1 ? `<span class="seg small" role="group" aria-label="Cómo combinar las etiquetas">
+        <button type="button" data-match="all" aria-pressed="${tagMatch === 'all'}" title="Solo las que tienen todas las etiquetas elegidas">Todas</button>
+        <button type="button" data-match="any" aria-pressed="${tagMatch === 'any'}" title="Las que tienen al menos una">Alguna</button></span>` : '')
+    + (n ? `<button type="button" class="link-btn" data-clear>✕ Quitar filtro (${n})</button>` : '');
+  $('tagBar').querySelectorAll('[data-tag]').forEach((b) => { b.onclick = () => toggleTag(b.dataset.tag); });
+  $('tagBar').querySelectorAll('[data-match]').forEach((b) => {
+    b.onclick = () => { tagMatch = b.dataset.match; saveTagFilter(); render(); };
   });
+  const clr = $('tagBar').querySelector('[data-clear]');
+  if (clr) clr.onclick = () => { selTags.clear(); saveTagFilter(); render(); };
 }
 
-function filterByTag(tag, toggleOff) {
-  if (toggleOff) { $('q').value = ''; } else { setMode('tags'); $('q').value = tag; }
+function toggleTag(tag) {
+  const k = norm(tag);
+  selTags.has(k) ? selTags.delete(k) : selTags.add(k);
+  saveTagFilter();
   render();
 }
+// Al pulsar una etiqueta de una tarjeta, se añade al filtro
+const filterByTag = (tag) => { if (!selTags.has(norm(tag))) toggleTag(tag); };
 
 async function load() {
   all = (await listPresentations()).map(prep);
@@ -212,7 +247,11 @@ function render() {
   const raw = $('q').value.trim();
   const q = norm(raw);
   const cmp = SORTS[$('sort').value] || SORTS.updated;
+  const sel = [...selTags];
   const list = all
+    .filter((p) => !sel.length || (tagMatch === 'all'
+      ? sel.every((t) => p._tags.includes(t))
+      : sel.some((t) => p._tags.includes(t))))
     .map((p) => {
       if (!q) return { p, hits: [] };
       const inTags = p._tags.some((t) => t.includes(q));
@@ -226,13 +265,33 @@ function render() {
   renderTagBar(q);
   $('empty').hidden = all.length > 0;
   $('noMatch').hidden = !(all.length && !list.length);
-  $('noMatch').textContent = mode === 'tags'
-    ? `Ninguna presentación tiene una etiqueta con "${raw}".`
-    : `Ninguna presentación contiene "${raw}".`;
-  $('count').textContent = all.length ? (q ? `${list.length} de ${all.length}` : `${all.length}`) : '';
+  const tagTxt = sel.length ? `con ${sel.length === 1 ? 'esa etiqueta' : (tagMatch === 'all' ? 'todas esas etiquetas' : 'alguna de esas etiquetas')}` : '';
+  $('noMatch').textContent = !q
+    ? `Ninguna presentación ${tagTxt.replace(/^con/, 'tiene')}.`
+    : (mode === 'tags'
+      ? `Ninguna presentación ${tagTxt ? tagTxt + ' ' : ''}tiene una etiqueta con "${raw}".`
+      : `Ninguna presentación ${tagTxt ? tagTxt + ' ' : ''}contiene "${raw}".`);
+  $('count').textContent = all.length ? (q || sel.length ? `${list.length} de ${all.length}` : `${all.length}`) : '';
   cards.innerHTML = '';
   // En modo "solo etiquetas" no se resaltan títulos ni preguntas
-  for (const { p, hits } of list) cards.appendChild(card(p, hits, mode === 'tags' ? '' : q, q));
+  const make = view === 'rows' ? row : card;
+  for (const { p, hits } of list) cards.appendChild(make(p, hits, mode === 'tags' ? '' : q, q));
+  if (justCreated) {
+    const el = cards.querySelector(`[data-id="${justCreated}"]`);
+    justCreated = null;
+    if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  }
+}
+
+// Vista en filas: solo el nombre (enlace al editor) y las etiquetas
+function row(p, hits, q, tagQ) {
+  const el = document.createElement('div');
+  el.className = 'row-item' + (p.pinned ? ' pinned' : '');
+  el.dataset.id = p.id;
+  if (p.card_color) { el.dataset.color = p.card_color; el.style.setProperty('--card-c', p.card_color); }
+  el.innerHTML = `<a class="row-name" href="edit.html?id=${p.id}" title="Editar">${p.pinned ? '<span class="row-pin" title="Fijada">📌</span>' : ''}${mark(p.name, q)}</a>`;
+  el.appendChild(tagsRow(p, tagQ));
+  return el;
 }
 
 // Fila de etiquetas de una tarjeta, con edición en línea
@@ -240,7 +299,7 @@ function tagsRow(p, tagQ) {
   const row = document.createElement('div');
   row.className = 'card-tags';
   const draw = () => {
-    row.innerHTML = p.tags.map((t, i) => `<span class="tag${tagQ && norm(t).includes(tagQ) ? ' on' : ''}" style="${tagStyle(t)}">`
+    row.innerHTML = p.tags.map((t, i) => `<span class="tag${(tagQ && norm(t).includes(tagQ)) || selTags.has(norm(t)) ? ' on' : ''}" style="${tagStyle(t)}">`
       + `<button type="button" class="tag-txt" data-i="${i}" title="Ver todas las de «${esc(t)}»">${esc(t)}</button>`
       + `<button type="button" class="tag-x" data-x="${i}" aria-label="Quitar etiqueta ${esc(t)}">×</button></span>`).join('')
       + '<button type="button" class="tag-add" title="Añadir etiqueta">+ etiqueta</button>';
@@ -417,17 +476,12 @@ function card(p, hits, q, tagQ) {
     ${idx.length ? `<ol class="card-qs">
       ${idx.map((i, k) => (k > 0 && i - idx[k - 1] > 1 ? '<li class="gap">⋯</li>' : '') + questionLi(p.slides[i], i, q, hits.includes(i))).join('')}
     </ol>${more > 0 ? `<div class="card-more">+ ${plural(more, 'slide más', 'slides más')}</div>` : ''}` : '<div class="card-more">Sin slides todavía</div>'}
-    <div class="card-stats">
-      <div class="stat"><b>${p.response_count}</b><span>${p.response_count === 1 ? 'respuesta' : 'respuestas'}</span></div>
-      <div class="stat"><b>${p.participant_count}</b><span>${p.participant_count === 1 ? 'participante' : 'participantes'}</span></div>
-      <div class="stat"><b>${p.session_count}</b><span>${p.session_count === 1 ? 'sesión' : 'sesiones'}</span></div>
-      <button class="btn small ghost reset" data-act="reset" title="Borrar todas las respuestas y sesiones de esta presentación" ${p.session_count ? '' : 'disabled'}>↺ Reiniciar</button>
-    </div>
     <div class="actions">
       <a class="btn small" href="edit.html?id=${p.id}">Editar</a>
       <button class="btn small secondary" data-act="present">Presentar</button>
       <a class="btn small secondary" href="history.html?id=${p.id}">Historial</a>
       <button class="btn small secondary" data-act="embed" title="Código iframe para Moodle u otro LMS">&lt;/&gt; Incrustar${p.embed_enabled ? ' <span class="dot-on" title="Incrustación activa"></span>' : ''}</button>
+      <button class="btn small secondary" data-act="dup" title="Crear una copia con todos sus slides (sin respuestas)">⧉ Duplicar</button>
       <button class="btn small danger" data-act="del">Borrar</button>
     </div>`;
   el.querySelector('.meta').after(tagsRow(p, tagQ));
@@ -449,11 +503,19 @@ function card(p, hits, q, tagQ) {
     const ses = await createSession(p.id);
     location.href = `present.html?session=${ses.id}`;
   };
-  el.querySelector('[data-act=reset]').onclick = async () => {
-    const live = p.live_count ? `\n\nOjo: tiene ${plural(p.live_count, 'sesión', 'sesiones')} en vivo, que se cerrará${p.live_count === 1 ? '' : 'n'}.` : '';
-    if (!confirm(`¿Reiniciar "${p.name}"?\n\nSe borrarán sus ${plural(p.response_count, 'respuesta', 'respuestas')}, ${plural(p.participant_count, 'participante', 'participantes')} y ${plural(p.session_count, 'sesión', 'sesiones')} del historial. Las slides no se tocan. No se puede deshacer.${live}`)) return;
-    await resetResponses(p.id);
-    load();
+  el.querySelector('[data-act=dup]').onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Duplicando…';
+    try {
+      const copy = await duplicatePresentation(p.id);
+      justCreated = copy.id;
+      await load();
+    } catch (e) {
+      alert('No se pudo duplicar: ' + e.message);
+      btn.disabled = false;
+      btn.textContent = '⧉ Duplicar';
+    }
   };
   el.querySelector('[data-act=del]').onclick = async () => {
     if (!confirm(`¿Borrar "${p.name}" y todo su historial?`)) return;
@@ -469,6 +531,8 @@ if (savedSort && SORTS[savedSort]) $('sort').value = savedSort;
 $('sort').onchange = () => { localStorage.setItem('menti_sort', $('sort').value); render(); };
 $('q').oninput = render;
 setMode(mode);
+setView(view);
+$('view').querySelectorAll('button').forEach((b) => { b.onclick = () => { setView(b.dataset.view); render(); }; });
 $('mode').querySelectorAll('button').forEach((b) => { b.onclick = () => { setMode(b.dataset.mode); render(); $('q').focus(); }; });
 // Atajos: "/" para buscar, Esc para limpiar la búsqueda
 document.addEventListener('keydown', (e) => {
