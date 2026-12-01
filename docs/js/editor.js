@@ -12,6 +12,7 @@ import {
 import { mediaHTML, parseMedia } from './media.js';
 import { requireOwner, signOut } from './auth.js';
 import { initChrome } from './ui.js';
+import { openEmbed } from './embed-dialog.js';
 
 initChrome({ onSignOut: signOut });
 await requireOwner();
@@ -38,6 +39,7 @@ async function load() {
   slides = pres.slides;
   $('presName').value = pres.name;
   $('historyLink').href = `history.html?id=${presId}`;
+  paintEmbedBtn();
   render();
   loadStats();
 }
@@ -111,7 +113,16 @@ function scheduleThemeSave() {
 // Cambios en el contenido: guarda, refresca la vista previa y la miniatura
 function changed() { scheduleSave(); schedulePreview(); renderSlideList(); }
 
-$('presName').addEventListener('change', (e) => updatePresentation(presId, { name: e.target.value }));
+$('presName').addEventListener('change', (e) => {
+  pres.name = e.target.value;
+  updatePresentation(presId, { name: e.target.value });
+});
+
+// ── Incrustar en Moodle / LMS ─────────────────────────────────────
+function paintEmbedBtn() {
+  $('embedBtn').innerHTML = `&lt;/&gt; Incrustar${pres?.embed_enabled ? ' <span class="dot-on" title="Incrustación activa"></span>' : ''}`;
+}
+$('embedBtn').onclick = () => { if (pres) openEmbed(pres, paintEmbedBtn); };
 
 $('presentBtn').onclick = async () => {
   if (!slides.length) return alert('Agrega al menos un slide');

@@ -17,7 +17,6 @@
   </div>
   <div class="container">
     <div class="dash-head">
-      <h2>Mis presentaciones <span class="count" id="count"></span></h2>
       <div class="dash-tools">
         <label class="search">
           <span aria-hidden="true">🔎</span>
@@ -52,58 +51,13 @@
     <p class="center-note" id="noMatch" hidden></p>
   </div>
 
-  <!-- Incrustar en Moodle / LMS -->
-  <dialog class="modal" id="embedDlg">
-    <form method="dialog" class="modal-head">
-      <h3>Incrustar <span id="embedName"></span></h3>
-      <button class="btn ghost small" aria-label="Cerrar">✕</button>
-    </form>
-    <label class="switch-row">
-      <input type="checkbox" id="embedOn">
-      <span><b>Permitir incrustar esta presentación</b><br>
-      <small>Mientras no la presentes, tus estudiantes verán una sala de espera. Cuando pulses <b>Presentar</b>, la pantalla cambiará sola para que puedan responder.</small></span>
-    </label>
-    <div id="embedBody">
-      <label class="switch-row">
-        <input type="checkbox" id="embedShowQ" checked>
-        <span>Mostrar las preguntas en la sala de espera<br>
-        <small>Si lo desmarcas, solo verán el tipo de cada actividad (útil para cuestionarios).</small></span>
-      </label>
-      <div class="field">
-        <label for="embedHeight">Alto del marco</label>
-        <select id="embedHeight">
-          <option value="500">500 px</option>
-          <option value="650" selected>650 px</option>
-          <option value="800">800 px</option>
-        </select>
-      </div>
-      <div class="field">
-        <label for="embedCode">Código para pegar en Moodle</label>
-        <textarea id="embedCode" class="input mono" rows="5" readonly></textarea>
-      </div>
-      <div class="modal-actions">
-        <button class="btn" id="embedCopy" type="button">📋 Copiar código</button>
-        <a class="btn secondary" id="embedOpen" target="_blank" rel="noopener">Abrir vista previa ↗</a>
-        <button class="btn ghost small" id="embedRotate" type="button" title="Crea un enlace nuevo; los iframes ya pegados dejarán de funcionar">↻ Nuevo enlace</button>
-      </div>
-      <details class="help">
-        <summary>¿Cómo lo pego en Moodle?</summary>
-        <ol>
-          <li>En tu curso, activa la edición y añade una <b>Página</b> o un <b>Área de texto y medios</b> (o edita la descripción de cualquier actividad).</li>
-          <li>En el editor de texto, abre <b>Código fuente</b> (botón <code>&lt;/&gt;</code>, o <i>Herramientas → Código fuente</i>).</li>
-          <li>Pega el código, guarda y listo. Si Moodle borra el iframe, pide al administrador que permita contenido incrustado para profesores (permiso <i>moodle/site:trustcontent</i>).</li>
-        </ol>
-      </details>
-    </div>
-    <p class="err" id="embedErr"></p>
-  </dialog>
-
 <script type="module">
 import {
   listPresentations, createPresentation, deletePresentation, createSession, duplicatePresentation,
-  setPinned, setTags, cleanTag, updateEmbed, setCardColor, esc,
+  setPinned, setTags, cleanTag, setCardColor, esc,
 } from './js/supa.js';
 import { TYPES } from './js/types.js';
+import { openEmbed } from './js/embed-dialog.js';
 import { requireOwner, signOut } from './js/auth.js';
 import { initChrome } from './js/ui.js';
 
@@ -185,10 +139,11 @@ function setMode(m) {
 
 // Etiquetas elegidas en la barra para filtrar (se pueden combinar)
 const selTags = new Set(JSON.parse(localStorage.getItem('menti_sel_tags') || '[]'));
-let tagMatch = localStorage.getItem('menti_tag_match') === 'any' ? 'any' : 'all';
+// Por defecto, O lógico: basta con tener alguna de las etiquetas elegidas
+let tagMatch = localStorage.getItem('menti_tag_match_v2') === 'all' ? 'all' : 'any';
 function saveTagFilter() {
   localStorage.setItem('menti_sel_tags', JSON.stringify([...selTags]));
-  localStorage.setItem('menti_tag_match', tagMatch);
+  localStorage.setItem('menti_tag_match_v2', tagMatch);
 }
 
 let view = localStorage.getItem('menti_view') === 'rows' ? 'rows' : 'cards';
@@ -218,8 +173,8 @@ function renderTagBar(activeQ) {
     return `<button type="button" class="tag${on ? ' on' : ''}" style="${tagStyle(e.t)}" data-tag="${esc(e.t)}" aria-pressed="${on}">${on ? '✓ ' : ''}${esc(e.t)} <span class="c">${e.n}</span></button>`;
   }).join('')
     + (n > 1 ? `<span class="seg small" role="group" aria-label="Cómo combinar las etiquetas">
-        <button type="button" data-match="all" aria-pressed="${tagMatch === 'all'}" title="Solo las que tienen todas las etiquetas elegidas">Todas</button>
-        <button type="button" data-match="any" aria-pressed="${tagMatch === 'any'}" title="Las que tienen al menos una">Alguna</button></span>` : '')
+        <button type="button" data-match="any" aria-pressed="${tagMatch === 'any'}" title="Las que tienen al menos una de las etiquetas elegidas (O)">Alguna</button>
+        <button type="button" data-match="all" aria-pressed="${tagMatch === 'all'}" title="Solo las que tienen todas las etiquetas elegidas (Y)">Todas</button></span>` : '')
     + (n ? `<button type="button" class="link-btn" data-clear>✕ Quitar filtro (${n})</button>` : '');
   $('tagBar').querySelectorAll('[data-tag]').forEach((b) => { b.onclick = () => toggleTag(b.dataset.tag); });
   $('tagBar').querySelectorAll('[data-match]').forEach((b) => {
@@ -271,7 +226,6 @@ function render() {
     : (mode === 'tags'
       ? `Ninguna presentación ${tagTxt ? tagTxt + ' ' : ''}tiene una etiqueta con "${raw}".`
       : `Ninguna presentación ${tagTxt ? tagTxt + ' ' : ''}contiene "${raw}".`);
-  $('count').textContent = all.length ? (q || sel.length ? `${list.length} de ${all.length}` : `${all.length}`) : '';
   cards.innerHTML = '';
   // En modo "solo etiquetas" no se resaltan títulos ni preguntas
   const make = view === 'rows' ? row : card;
@@ -341,52 +295,6 @@ function tagsRow(p, tagQ) {
   draw();
   return row;
 }
-
-// ── Diálogo de incrustación ───────────────────────────────────────
-let embedP = null;
-function embedUrl() {
-  const u = new URL('embed.html', location.href);
-  u.searchParams.set('t', embedP.embed_token);
-  if (!$('embedShowQ').checked) u.searchParams.set('q', '0');
-  return u.href;
-}
-function drawEmbed() {
-  $('embedName').textContent = `«${embedP.name}»`;
-  $('embedOn').checked = embedP.embed_enabled;
-  $('embedBody').hidden = !embedP.embed_enabled;
-  const url = embedUrl();
-  $('embedCode').value = `<iframe src="${url}" title="${esc(embedP.name)}" width="100%" height="${$('embedHeight').value}" `
-    + `style="border:0;border-radius:12px;max-width:100%" allow="autoplay; fullscreen; clipboard-write" loading="lazy"></iframe>`;
-  $('embedOpen').href = url;
-}
-async function saveEmbed(fields) {
-  $('embedErr').textContent = '';
-  try {
-    Object.assign(embedP, await updateEmbed(embedP.id, fields));
-    drawEmbed();
-    render();
-  } catch (e) { $('embedErr').textContent = e.message; drawEmbed(); }
-}
-function openEmbed(p) {
-  embedP = p;
-  $('embedErr').textContent = '';
-  drawEmbed();
-  $('embedDlg').showModal();
-}
-$('embedOn').onchange = () => saveEmbed({ embed_enabled: $('embedOn').checked });
-$('embedShowQ').onchange = drawEmbed;
-$('embedHeight').onchange = drawEmbed;
-$('embedCopy').onclick = async () => {
-  try { await navigator.clipboard.writeText($('embedCode').value); }
-  catch { $('embedCode').select(); document.execCommand('copy'); }
-  $('embedCopy').textContent = '✅ Copiado';
-  setTimeout(() => { $('embedCopy').textContent = '📋 Copiar código'; }, 1800);
-};
-$('embedRotate').onclick = () => {
-  if (!confirm('¿Crear un enlace nuevo?\n\nLos iframes que ya hayas pegado en Moodle dejarán de funcionar y tendrás que pegar el código nuevo.')) return;
-  saveEmbed({ embed_token: crypto.randomUUID() });
-};
-$('embedDlg').addEventListener('click', (e) => { if (e.target === $('embedDlg')) $('embedDlg').close(); });
 
 function questionLi(s, i, q, isHit) {
   const t = TYPES[s.type];
@@ -485,7 +393,7 @@ function card(p, hits, q, tagQ) {
       <button class="btn small danger" data-act="del">Borrar</button>
     </div>`;
   el.querySelector('.meta').after(tagsRow(p, tagQ));
-  el.querySelector('[data-act=embed]').onclick = () => openEmbed(p);
+  el.querySelector('[data-act=embed]').onclick = () => openEmbed(p, render);
   el.querySelector('[data-act=paint]').onclick = (ev) => toggleColorPop(el, p, ev.currentTarget);
   el.querySelector('[data-act=pin]').onclick = async (ev) => {
     const btn = ev.currentTarget;

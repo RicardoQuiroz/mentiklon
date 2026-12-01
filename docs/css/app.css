@@ -108,7 +108,7 @@ textarea.input { resize: vertical; }
 .card.pinned { box-shadow: var(--shadow), inset 0 0 0 2px var(--brand); }
 
 /* Barra de búsqueda y orden */
-.dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 16px; }
 .dash-head h2 { margin: 0; }
 .dash-head .count { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 4px; }
 .dash-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; flex: 1 1 420px; justify-content: flex-end; }
@@ -618,7 +618,7 @@ input[type=range] { width: 100%; }
 }
 .help.err { color: var(--accent); }
 #saveState { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32vw; }
-#resetBtn { white-space: nowrap; }
+#resetBtn, #embedBtn, #historyLink { white-space: nowrap; }
 
 /* ── Editor: arrastrar y soltar slides ────────────────────────────── */
 .slide-thumb[draggable="true"] { cursor: grab; }
