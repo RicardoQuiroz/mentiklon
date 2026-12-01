@@ -33,12 +33,25 @@ function toast(msg) {
   setTimeout(() => t.remove(), 2200);
 }
 
+// QR a pantalla completa; se cierra con clic o Esc
+function showBigQr(qrOpts, code) {
+  const ov = document.createElement('div');
+  ov.className = 'qr-big';
+  ov.innerHTML = `<div class="qr-card"></div><div>Escanea el código o usa <b>${code}</b></div><small>Clic o Esc para cerrar</small>`;
+  new QRCode(ov.querySelector('.qr-card'), qrOpts);
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  ov.onclick = close;
+  document.addEventListener('keydown', onKey, true);
+  document.body.appendChild(ov);
+}
+
 // ── Carga y suscripción ────────────────────────────────────────────
 async function init() {
   session = await getSession(sessionId);
   const pres = await getPresentation(session.presentation_id);
   slides = pres.slides;
-  theme = applyTheme($('wrap'), themeOf(pres));
+  theme = applyTheme($('wrap'), themeOf(pres), { followDark: true });
   index = session.current_slide;
   document.title = `${pres.name} · en vivo`;
 
@@ -46,7 +59,10 @@ async function init() {
   const joinUrl = new URL('join.html', location.href).href;
   const direct = joinLink(session.code);
   $('joinUrl').textContent = joinUrl.replace(/^https?:\/\//, '');
-  new QRCode($('qrbox'), { text: direct, width: 74, height: 74 });
+  // QR grande y con corrección M (menos módulos que H): se lee mejor desde lejos
+  const qrOpts = { text: direct, width: 600, height: 600, correctLevel: QRCode.CorrectLevel.M };
+  new QRCode($('qrbox'), qrOpts);
+  $('qrbox').onclick = () => showBigQr(qrOpts, $('code').textContent);
   $('copyBtn').onclick = async () => {
     try { await navigator.clipboard.writeText(direct); toast('Enlace copiado: ' + direct); }
     catch { prompt('Copia este enlace:', direct); }

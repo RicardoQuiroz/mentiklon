@@ -56,8 +56,19 @@ export function fontStack(font) {
 
 // Aplica el tema a un elemento contenedor (clase .themed). scale reduce
 // el tamaño del título para la vista previa.
-export function applyTheme(el, theme, { scale = 1 } = {}) {
-  const t = { ...DEFAULT_THEME, ...theme };
+// followDark: si la presentación usa el tema claro por defecto y la app
+// está en modo oscuro, se muestra con el tema "Oscuro" (sin guardarlo).
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function darkened(t) {
+  const plain = !t.bgImage && t.bg.toLowerCase() === DEFAULT_THEME.bg && t.text.toLowerCase() === DEFAULT_THEME.text;
+  if (!plain || !isDark()) return t;
+  const { bg, text, accent } = THEME_PRESETS[1];
+  return { ...t, bg, text, accent: t.accent.toLowerCase() === DEFAULT_THEME.accent ? accent : t.accent };
+}
+
+export function applyTheme(el, theme, { scale = 1, followDark = false } = {}) {
+  let t = { ...DEFAULT_THEME, ...theme };
+  if (followDark) t = darkened(t);
   loadFont(t.font);
   el.classList.add('themed');
   el.style.setProperty('--s-bg', t.bg);

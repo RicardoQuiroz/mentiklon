@@ -81,7 +81,7 @@ async function join() {
 
     const pres = await getPresentation(session.presentation_id);
     slides = pres.slides;
-    applyTheme($('wrap'), themeOf(pres), { scale: 0.6 });
+    applyTheme($('wrap'), themeOf(pres), { scale: 0.6, followDark: true });
     quizState = session.quiz_state;
 
     $('joinCard').hidden = true;

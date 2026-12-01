@@ -245,6 +245,7 @@ function row(p, hits, q, tagQ) {
   if (p.card_color) { el.dataset.color = p.card_color; el.style.setProperty('--card-c', p.card_color); }
   el.innerHTML = `<a class="row-name" href="edit.html?id=${p.id}" title="Editar">${p.pinned ? '<span class="row-pin" title="Fijada">📌</span>' : ''}${mark(p.name, q)}</a>`;
   el.appendChild(tagsRow(p, tagQ));
+  el.insertAdjacentHTML('beforeend', `<time class="row-date" datetime="${p.updated_at}" title="Última modificación">${fmt(p.updated_at)}</time>`);
   return el;
 }
 

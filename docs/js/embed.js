@@ -17,7 +17,7 @@ let pollTimer = null;
 let leaving = false;
 
 function fatal(msg) {
-  applyTheme($('wrap'), {}, { scale: 0.7 });
+  applyTheme($('wrap'), {}, { scale: 0.7, followDark: true });
   $('status').classList.add('off');
   $('statusTxt').textContent = 'No disponible';
   $('title').textContent = 'Actividad no disponible';
@@ -36,7 +36,7 @@ function goLive(code) {
 }
 
 function render(info) {
-  applyTheme($('wrap'), themeOf(info), { scale: 0.7 });
+  applyTheme($('wrap'), themeOf(info), { scale: 0.7, followDark: true });
   document.title = info.name;
   $('title').textContent = info.name;
   $('statusTxt').textContent = 'Esperando a que tu profesor inicie la actividad';
